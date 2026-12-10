@@ -275,14 +275,13 @@ function importSong(title) {
   }
   if (!dlg) { SE.keyCode(53); return reply('error', 'The Import window didn’t open. Import “' + title + '” by hand.'); }
 
-  // The raw SongSelect copy goes to the Default library with no playlist: it's only raw material.
-  // The finished Prayer Room sheet is imported into Prayer Room + playlist afterwards.
-  var lib1 = choosePopup(dlg, isLibraryMenu, 'Default');
-  var pl1 = choosePopup(dlg, isPlaylistMenu, 'No Playlist');
-  if (!lib1) {
+  // Raw SongSelect copy goes to the "VM Imports" library (emptied weekly), never Default or Prayer Room.
+  var lib1 = choosePopup(dlg, isLibraryMenu, /^vm\s*imports?$/i);
+  if (!lib1 || lib1.missing || !/^vm\s*imports?$/i.test(String(lib1.value || '').trim())) {
     try { dlg.buttons.byName('Cancel').click(); } catch (e) { SE.keyCode(53); }
-    return reply('error', 'Couldn’t set the Import window’s library. Cancelled; import “' + title + '” by hand.');
+    return reply('error', 'Couldn’t pick the “VM Imports” library in the Import window' + (lib1 && lib1.items ? ' (it lists: ' + lib1.items.filter(Boolean).join(', ') + ')' : '') + '. Cancelled; nothing was imported.');
   }
+  var pl1 = choosePopup(dlg, isPlaylistMenu, 'No Playlist');
   try { dlg.buttons.byName('Import').click(); } catch (e) { SE.keyCode(36); }
   delay(2.5);
   reply('working', 'Imported from SongSelect. Formatting “' + title + '” for Prayer Room…');
@@ -300,8 +299,11 @@ function choosePopup(win, pred, value) {
       pop.click(); delay(0.4);
       var menu = pop.menus[0], names = menu.menuItems().map(function (it) { return attr(it, 'name') || attr(it, 'title'); });
       if (pred(names)) {
-        var it = menu.menuItems.byName(value);
-        if (it.exists()) { it.click(); delay(0.4); return { pop: pop, value: attr(pop, 'value') }; }
+        var want = value instanceof RegExp ? value : new RegExp('^' + value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
+        var idx = -1; names.forEach(function (n, k) { if (idx < 0 && want.test(String(n || '').trim())) idx = k; });
+        if (idx >= 0) { menu.menuItems()[idx].click(); delay(0.4); return { pop: pop, value: attr(pop, 'value') }; }
+        SE.keyCode(53); delay(0.2);
+        return { pop: pop, value: attr(pop, 'value'), missing: true, items: names };
       }
       SE.keyCode(53); delay(0.2);                                  // close this menu, try the next popup
     } catch (e) { try { SE.keyCode(53); } catch (x) {} }
@@ -351,14 +353,14 @@ function loadStencil() {
   return typeof ProStencil !== 'undefined';
 }
 function formatAndImport(p, title) {
-  if (!loadStencil()) return reply('error', 'Imported, but the formatter didn’t load. The song is in the Default library; format it by hand.');
+  if (!loadStencil()) return reply('error', 'Imported, but the formatter didn’t load. The raw song is in the VM Imports library; format it by hand.');
   var ex = exportCurrentAsBundle(p);
-  if (ex.error) return reply('error', 'Imported to the Default library, but formatting failed: ' + ex.error);
+  if (ex.error) return reply('error', 'Imported to the VM Imports library, but formatting failed: ' + ex.error);
   var res;
   try {
     var b64 = sh('base64 -i ' + q(ex.file)).replace(/\s+/g, '');
     res = ProStencil.formatBundle(ProStencil.b64ToBytes(b64), title);
-  } catch (e) { return reply('error', 'Imported to the Default library, but couldn’t read the song to format it (' + e.message + ').'); }
+  } catch (e) { return reply('error', 'Imported to the VM Imports library, but couldn’t read the song to format it (' + e.message + ').'); }
   var outDir = DIR + '/out'; sh('mkdir -p ' + q(outDir));
   var safe = title.replace(/[\/:*?"<>|\\]/g, '').trim() || 'Song';
   var outFile = outDir + '/' + safe + '.pro';
