@@ -15,6 +15,7 @@ say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
 say "1/6  Downloading the helper…"
 curl -fsSL "$BASE/helper.js?$(date +%s)" -o "$DIR/helper.js"
+curl -fsSL "$BASE/stub.js?$(date +%s)" -o "$DIR/stub.js"
 
 say "2/6  Link code"
 # Easy-to-type code: cac-<word>-<word>-<4 digits>. Run with "--new-code" to replace an existing one.
@@ -65,8 +66,17 @@ say "5/6  Building and starting the helper app…"
 ( osascript -e 'tell application "SongSpotterHelper" to quit' >/dev/null 2>&1 & ) ; sleep 2
 pkill -f "SongSpotterHelper.app/Contents/MacOS" >/dev/null 2>&1 || true   # force-quit if it was stuck
 [ -f "$DIR/listener.pid" ] && kill "$(cat "$DIR/listener.pid")" 2>/dev/null || true
-rm -rf "$APP"
-osacompile -l JavaScript -s -o "$APP" "$DIR/helper.js"
+# The app is a fixed launcher (stub.js) that loads helper.js, so it is only built once.
+# Rebuilding it would make macOS forget the Accessibility permission.
+if [ ! -d "$APP" ] || [ ! -f "$DIR/.launcher-built" ]; then
+  rm -rf "$APP"
+  osacompile -l JavaScript -s -o "$APP" "$DIR/stub.js"
+  touch "$DIR/.launcher-built"
+  NEWAPP=1
+  echo "Built the helper app (one time)."
+else
+  echo "Helper app already installed; updated its script only."
+fi
 cat > "$AGENT" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -82,6 +92,14 @@ sleep 2
 pgrep -f "SongSpotterHelper.app" >/dev/null && echo "Helper is running (it starts automatically when this VM logs in)." || open -a "$APP"
 
 say "6/6  Permissions"
+if [ "${NEWAPP:-0}" = "1" ]; then
+  echo "The helper app was (re)built, so macOS needs permission once more:"
+  echo "  System Settings → Privacy & Security → Accessibility:"
+  echo "  if SongSpotterHelper is listed, select it and click –, then click + and add"
+  echo "  ~/SongSpotterHelper/SongSpotterHelper.app, and switch it ON."
+else
+  echo "No permission changes needed (the app itself didn't change)."
+fi
 echo "macOS needs to let the helper control ProPresenter."
 echo "In the window that opens: turn ON 'SongSpotterHelper' under Accessibility."
 echo "The first import will also ask to control 'System Events' and 'ProPresenter': click OK."

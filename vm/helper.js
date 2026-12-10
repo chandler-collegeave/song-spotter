@@ -1,5 +1,5 @@
 // Song Spotter VM helper
-// A stay-open macOS applet (JavaScript for Automation), built by install.sh with osacompile.
+// Loaded at startup by the launcher applet (stub.js), so updating this file never changes the app itself.
 // It listens for requests from Song Spotter and drives ProPresenter's SongSelect import.
 //
 // Safety rules it follows:
@@ -65,14 +65,14 @@ function readInbox() {
 }
 
 // ---------- applet lifecycle ----------
-function run() {
+function helperRun() {
   CFG = JSON.parse(readText(DIR + '/config.json') || '{}');
   if (!CFG.topic) { app.displayDialog('Song Spotter helper: config.json is missing. Run the installer again.'); return; }
   writeText(DIR + '/inbox.jsonl', ''); pos = 0;
   ensureListener();
   reply('online', 'VM helper started');
 }
-function idle() {
+function helperIdle() {
   try {
     ensureListener();
     readInbox();
@@ -85,7 +85,7 @@ function idle() {
   } catch (e) { log('idle error ' + e); busy = false; }
   return 1;   // check again in 1 second
 }
-function quit() {
+function helperQuit() {
   sh('kill $(cat ' + q(DIR + '/listener.pid') + ') 2>/dev/null');
   return true;
 }
