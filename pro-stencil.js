@@ -158,6 +158,131 @@
   var TEMPLATE_B64 = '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gD8VAACAPx0AAIA/JQAAgD8iADIUCAIpAAAAAAAA8D9hAAAAAAAAVUBKAGoGCgIQBRABaiYKAhAFYiAKDEFyaWFsLUJvbGRNVBEAAAAAAABQQEABSgVBcmlhbCIrEQAAAAAAsHNAGQAAAAAAABRAIQAAAAAAABRAKgUlAACAPzEAAAAAAADoPyrFAntccnRmMVxhbnNpXGFuc2ljcGcxMjUyXGNvY29hcnRmMjkwOApcY29jb2F0ZXh0c2NhbGluZzBcY29jb2FwbGF0Zm9ybTB7XGZvbnR0YmxcZjBcZnN3aXNzXGZjaGFyc2V0MCBBcmlhbC1Cb2xkTVQ7fQp7XGNvbG9ydGJsO1xyZWQyNTVcZ3JlZW4yNTVcYmx1ZTI1NTtccmVkMjU1XGdyZWVuMjU1XGJsdWUyNTU7fQp7XCpcZXhwYW5kZWRjb2xvcnRibDs7XGNzc3JnYlxjMTAwMDAwXGMxMDAwMDBcYzEwMDAwMDt9ClxkZWZ0YWIxNjgwClxwYXJkXHBhcmRlZnRhYjE2ODBccGFyZGlybmF0dXJhbFxxY1xwYXJ0aWdodGVuZmFjdG9yMAoKXGYwXGJcZnMxMjggXGNmMiBUaXRsZX0wAUIAWgcgIOKAoiAgYhYaFA0/NX4/FVyPQj8dbxIDPSUAAIA/cgAgA0oUEQAAAAAAAOA/GAEhchzHcRzHsT8yEgkAAAAAAACeQBEAAAAAAOCQQDomCiRCRjlEQzMzRi1FRTZCLTRFODktQjJFNy1GQzE3MjgxMjVBN0JgAXIAigEJKQAAAAAAwHJA';
   function buildPrayerRoom(song) { return build(b64ToBytes(TEMPLATE_B64), song); }
 
-  var api = { buildPrayerRoom: buildPrayerRoom, build: build, decode: decode, encode: encode, b64ToBytes: b64ToBytes, rtfEscape: rtfEscape };
+  // ---------- reading songs (used by the VM helper after a SongSelect import) ----------
+  // .probundle = zip. ProPresenter writes entries uncompressed, with ZIP64 sizes; read the .pro entry directly.
+  function readBundle(b) {
+    for (var i = 0; i + 30 < b.length; i++) {
+      if (b[i] !== 0x50 || b[i + 1] !== 0x4b || b[i + 2] !== 0x03 || b[i + 3] !== 0x04) continue;
+      var u16 = function (p) { return b[p] | (b[p + 1] << 8); }, u32 = function (p) { return (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16)) + b[p + 3] * 16777216; };
+      var method = u16(i + 8), size = u32(i + 18), nlen = u16(i + 26), xlen = u16(i + 28);
+      var name = bytesToStr(b.slice(i + 30, i + 30 + nlen)), x = i + 30 + nlen, start = x + xlen;
+      if (size === 0xFFFFFFFF) {                                   // ZIP64: sizes in the extra field (id 0x0001)
+        for (var q = x; q + 4 <= x + xlen;) { var id = u16(q), l = u16(q + 2); if (id === 1) { size = u32(q + 4 + 8) + u32(q + 4 + 12) * 4294967296; break; } q += 4 + l; }
+      }
+      if (/\.pro$/i.test(name) && method === 0) return { name: name.replace(/^.*\//, '').replace(/\.pro$/i, ''), pro: b.slice(start, start + size) };
+    }
+    throw new Error('no song file found in the bundle');
+  }
+  // RTF -> plain text (enough for ProPresenter slide text)
+  function rtfToText(r) {
+    var out = '', i = 0, depth = 0, skipDepth = -1;
+    while (i < r.length) {
+      var c = r.charAt(i);
+      if (c === '{') { depth++; if (skipDepth < 0 && /^\{\\(\*|fonttbl|colortbl|expandedcolortbl|stylesheet|info)/.test(r.slice(i, i + 20))) skipDepth = depth; i++; continue; }
+      if (c === '}') { if (depth === skipDepth) skipDepth = -1; depth--; i++; continue; }
+      if (skipDepth >= 0) { i++; continue; }
+      if (c === '\\') {
+        var n = r.charAt(i + 1);
+        if (n === '\\' || n === '{' || n === '}') { out += n; i += 2; continue; }
+        if (n === '\n' || n === '\r') { out += '\n'; i += 2; continue; }
+        if (n === "'") { out += String.fromCharCode(parseInt(r.substr(i + 2, 2), 16)); i += 4; continue; }
+        var m = r.slice(i).match(/^\\([a-zA-Z]+)(-?\d+)? ?/);
+        if (m) {
+          if (m[1] === 'u') { var cp = parseInt(m[2], 10); if (cp < 0) cp += 65536; out += String.fromCharCode(cp); }
+          else if (m[1] === 'par' || m[1] === 'line') out += '\n';
+          else if (m[1] === 'tab') out += '\t';
+          i += m[0].length; continue;
+        }
+        i += 2; continue;
+      }
+      if (c === '\n' || c === '\r') { i++; continue; }
+      out += c; i++;
+    }
+    return out.split(String.fromCharCode(0x2028)).join('\n').split(String.fromCharCode(0x2029)).join('\n').replace(/[ \t]+\n/g, '\n').trim();
+  }
+  function groupLabel(name) {
+    var m = String(name || '').trim().match(/^([A-Za-z][A-Za-z \-]*?)\s*(\d*)$/); if (!m) return String(name || '').toLowerCase();
+    var w = m[1].toLowerCase().replace(/\s+/g, ' '), d = m[2];
+    var map = { 'verse': 'v', 'chorus': 'c', 'refrain': 'c', 'pre-chorus': 'pc', 'pre chorus': 'pc', 'prechorus': 'pc', 'bridge': 'b', 'tag': 'tag', 'intro': 'i', 'outro': 'o', 'ending': 'e', 'interlude': 'inst', 'instrumental': 'inst', 'vamp': 'vamp', 'turnaround': 'inst' };
+    var code = map[w]; if (!code) return w;
+    if (code === 'v') return 'v' + (d || '1');
+    return code + (d && d !== '1' ? d : '');
+  }
+  // Song sections in group order: [{label, lines:[...]}]
+  function readSections(proBytes) {
+    var tree = decode(proBytes, 0, proBytes.length), cuesById = {}, sections = [];
+    tree.filter(function (n) { return n.fn === 13 && n.kids; }).forEach(function (cue) {
+      var idn = find(cue.kids, 1), id = idn && (idn.kids ? bytesToStr(find(idn.kids, 1).data) : bytesToStr(idn.data));
+      var texts = [];
+      try {
+        var a = find(cue.kids, 10), s = a && find(a.kids, 23), s2 = s && find(s.kids, 2), s3 = s2 && find(s2.kids, 1);
+        (s3 ? s3.kids : []).filter(function (n) { return n.fn === 1 && n.kids; }).forEach(function (el) {
+          var inner = find(el.kids, 1); if (!inner) return;
+          var nm = find(inner.kids, 2), nameS = nm && nm.data ? bytesToStr(nm.data) : '';
+          var tx = find(inner.kids, 13), rn = tx && find(tx.kids, 5);
+          if (!rn || /^title$/i.test(nameS)) return;
+          var t = rtfToText(utf8(rn.data)); if (t && !/^(left|middle|right)$/i.test(t)) texts.push(t);
+        });
+      } catch (e) {}
+      cuesById[id] = texts.join('\n');
+    });
+    tree.filter(function (n) { return n.fn === 12 && n.kids; }).forEach(function (g) {
+      var info = find(g.kids, 1), nameNode = info && info.kids ? find(info.kids, 2) : null;
+      var name = nameNode && nameNode.data ? utf8(nameNode.data) : '';
+      var lines = [];
+      g.kids.filter(function (n) { return n.fn === 2; }).forEach(function (r) {
+        var id = r.kids ? bytesToStr(find(r.kids, 1).data) : bytesToStr(r.data);
+        var t = cuesById[id]; if (t) lines = lines.concat(t.split('\n'));
+      });
+      lines = lines.map(function (l) { return l.trim(); }).filter(Boolean);
+      if (lines.length) sections.push({ label: groupLabel(name), name: name, lines: lines });
+    });
+    return sections;
+  }
+  function utf8(b) { try { return decodeURIComponent(escape(bytesToStr(b))); } catch (e) { return bytesToStr(b); } }
+
+  // Column layout without a screen (VM): estimate wrapping for Apple Symbols 43 pt in a 597.8 px box.
+  // Same rules as Song Spotter: chorus starts the middle column, bridge the right; otherwise song order;
+  // never shrink the type; extra slides when needed.
+  var CHARS_PER_LINE = 40, LINES_PER_COL = 20;   // measured from the Prayer Room sheets: ~41 characters per line, ~20 lines per column at 43 pt
+  function secHeight(sec) { var h = 1; sec.lines.forEach(function (l) { h += Math.max(1, Math.ceil(l.length / CHARS_PER_LINE)); }); return h; }
+  function colHeight(col) { return col.reduce(function (a, s, i) { return a + secHeight(s) + (i ? 1 : 0); }, 0); }
+  function colText(col) { return col.map(function (s) { return (s.label ? '(' + s.label + ')\n' : '') + s.lines.join('\n'); }).join('\n\n'); }
+  function layoutPages(sections) {
+    if (!sections.length) return [{ left: '', middle: '', right: '' }];
+    var c = -1, b = -1;
+    sections.forEach(function (s, i) { if (c < 0 && /^c\d*$/.test(s.label)) c = i; });
+    sections.forEach(function (s, i) { if (b < 0 && i > c && /^b\d*$/.test(s.label)) b = i; });
+    if (c > 0 && b > c) {                                          // house rule on one slide, if it fits
+      var cols = [sections.slice(0, c), sections.slice(c, b), sections.slice(b)];
+      if (cols.every(function (col) { return colHeight(col) <= LINES_PER_COL; })) return [{ left: colText(cols[0]), middle: colText(cols[1]), right: colText(cols[2]) }];
+    }
+    var all = [], cur = [];                                         // otherwise pack in song order
+    sections.forEach(function (s) {
+      if (cur.length && colHeight(cur.concat([s])) > LINES_PER_COL) { all.push(cur); cur = []; }
+      cur.push(s);
+    });
+    if (cur.length) all.push(cur);
+    var pages = [];
+    for (var i = 0; i < all.length; i += 3) pages.push({ left: colText(all[i] || []), middle: colText(all[i + 1] || []), right: colText(all[i + 2] || []) });
+    return pages;
+  }
+  // Bundle bytes from ProPresenter -> finished Prayer Room .pro bytes
+  function formatBundle(bundleBytes, title) {
+    var r = readBundle(bundleBytes), secs = readSections(r.pro);
+    if (!secs.length) throw new Error('no lyrics found in the exported song');
+    return { bytes: buildPrayerRoom({ title: title || r.name, pages: layoutPages(secs) }), sections: secs.length, pages: layoutPages(secs).length, name: r.name };
+  }
+  function bytesToB64(b) {
+    var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', s = '';
+    for (var i = 0; i < b.length; i += 3) {
+      var n = (b[i] << 16) | ((b[i + 1] || 0) << 8) | (b[i + 2] || 0);
+      s += A[(n >> 18) & 63] + A[(n >> 12) & 63] + (i + 1 < b.length ? A[(n >> 6) & 63] : '=') + (i + 2 < b.length ? A[n & 63] : '=');
+    }
+    return s;
+  }
+
+  var api = { formatBundle: formatBundle, readBundle: readBundle, readSections: readSections, layoutPages: layoutPages, rtfToText: rtfToText, groupLabel: groupLabel, bytesToB64: bytesToB64,
+    buildPrayerRoom: buildPrayerRoom, build: build, decode: decode, encode: encode, b64ToBytes: b64ToBytes, rtfEscape: rtfEscape };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ProStencil = api;
 })(typeof window !== 'undefined' ? window : this);

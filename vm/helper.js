@@ -275,17 +275,114 @@ function importSong(title) {
   }
   if (!dlg) { SE.keyCode(53); return reply('error', 'The Import window didn’t open. Import “' + title + '” by hand.'); }
 
-  // Check the destination before importing (ProPresenter remembers the last settings)
-  var pops = [];
-  try { dlg.entireContents().forEach(function (e) { if (/PopUpButton/.test(attr(e, 'role'))) pops.push(attr(e, 'value')); }); } catch (e) {}
-  var popsText = pops.join(' | ');
-  if (pops.length && pops.indexOf('Prayer Room') < 0) {
+  // The raw SongSelect copy goes to the Default library with no playlist: it's only raw material.
+  // The finished Prayer Room sheet is imported into Prayer Room + playlist afterwards.
+  var lib1 = choosePopup(dlg, isLibraryMenu, 'Default');
+  var pl1 = choosePopup(dlg, isPlaylistMenu, 'No Playlist');
+  if (!lib1) {
     try { dlg.buttons.byName('Cancel').click(); } catch (e) { SE.keyCode(53); }
-    return reply('error', 'Import window isn’t set to the Prayer Room library (' + popsText + '). Cancelled. Import by hand once with library + playlist set to Prayer Room and theme Prayer Room → Songs; the helper will reuse those settings.');
+    return reply('error', 'Couldn’t set the Import window’s library. Cancelled; import “' + title + '” by hand.');
   }
   try { dlg.buttons.byName('Import').click(); } catch (e) { SE.keyCode(36); }
   delay(2.5);
-  reply('imported', 'Imported ' + (picked ? '“' + picked + '”' : '“' + title + '”') + ' into Prayer Room, under From VM.', { title: title, settings: popsText });
+  reply('working', 'Imported from SongSelect. Formatting “' + title + '” for Prayer Room…');
+  formatAndImport(p, title);
+}
+
+// ---------- Import window popups (Library / Playlist) ----------
+function isLibraryMenu(items) { return items.indexOf('Prayer Room') >= 0 && items.indexOf('Default') >= 0 && items.indexOf('No Playlist') < 0; }
+function isPlaylistMenu(items) { return items.indexOf('No Playlist') >= 0; }
+function choosePopup(win, pred, value) {
+  var pops = walkPruned(win, 6, 200).els.filter(function (e) { return attr(e, 'role') === 'AXPopUpButton'; });
+  for (var i = 0; i < pops.length; i++) {
+    var pop = pops[i];
+    try {
+      pop.click(); delay(0.4);
+      var menu = pop.menus[0], names = menu.menuItems().map(function (it) { return attr(it, 'name') || attr(it, 'title'); });
+      if (pred(names)) {
+        var it = menu.menuItems.byName(value);
+        if (it.exists()) { it.click(); delay(0.3); return attr(pop, 'value') === value || true; }
+      }
+      SE.keyCode(53); delay(0.2);                                  // close this menu, try the next popup
+    } catch (e) { try { SE.keyCode(53); } catch (x) {} }
+  }
+  return false;
+}
+
+// ---------- Format: export the raw import, rebuild it in the Prayer Room layout, import the result ----------
+function menuItemsDeep(menu, depth) {
+  var out = [];
+  try {
+    menu.menuItems().forEach(function (it) {
+      out.push(it);
+      if (depth > 0) { try { if (it.menus.length) out = out.concat(menuItemsDeep(it.menus[0], depth - 1)); } catch (e) {} }
+    });
+  } catch (e) {}
+  return out;
+}
+function exportCurrentAsBundle(p) {
+  var file = p.menuBars[0].menuBarItems.byName('File').menus[0];
+  var items = menuItemsDeep(file, 2), hit = null, names = [];
+  items.forEach(function (it) { var n = attr(it, 'name'); if (n) names.push(n); if (!hit && /bundle/i.test(n) && attr(it, 'enabled') !== 'false') hit = it; });
+  if (!hit) { log('File menu items: ' + names.join(' | ')); return { error: 'No “Export as Bundle” in the File menu (logged its items).' }; }
+  sh('touch ' + q(DIR + '/.export-stamp'));
+  // open the containing submenu path by clicking the item (System Events handles nested items)
+  try { hit.click(); } catch (e) { return { error: 'Couldn’t click ' + attr(hit, 'name') }; }
+  delay(1.5);
+  SE.keyCode(36);                                                  // Export (default button) in the save panel
+  delay(1);
+  try {                                                            // "already exists — Replace?" confirmation
+    var rep = findReplace(p); if (rep) { rep.click(); delay(0.8); }
+  } catch (e) {}
+  var f = waitFor(function () {
+    var r = sh('find ' + q(HOME + '/Documents') + ' ' + q(HOME + '/Desktop') + ' -maxdepth 1 -iname "*.probundle" -newer ' + q(DIR + '/.export-stamp') + ' 2>/dev/null | head -1');
+    return r || null;
+  }, 12);
+  return f ? { file: f } : { error: 'The exported bundle never appeared in Documents.' };
+}
+function findReplace(p) {
+  var found = null;
+  try { p.windows().forEach(function (w) { walkPruned(w, 5, 120).els.forEach(function (e) { if (!found && attr(e, 'role') === 'AXButton' && /^replace$/i.test(attr(e, 'name') || attr(e, 'title'))) found = e; }); }); } catch (e) {}
+  return found;
+}
+function loadStencil() {
+  if (typeof ProStencil !== 'undefined') return true;
+  try { (0, eval)(readText(DIR + '/pro-stencil.js')); } catch (e) { log('stencil load error ' + e); }
+  return typeof ProStencil !== 'undefined';
+}
+function formatAndImport(p, title) {
+  if (!loadStencil()) return reply('error', 'Imported, but the formatter didn’t load. The song is in the Default library; format it by hand.');
+  var ex = exportCurrentAsBundle(p);
+  if (ex.error) return reply('error', 'Imported to the Default library, but formatting failed: ' + ex.error);
+  var res;
+  try {
+    var b64 = sh('base64 -i ' + q(ex.file)).replace(/\s+/g, '');
+    res = ProStencil.formatBundle(ProStencil.b64ToBytes(b64), title);
+  } catch (e) { return reply('error', 'Imported to the Default library, but couldn’t read the song to format it (' + e.message + ').'); }
+  var outDir = DIR + '/out'; sh('mkdir -p ' + q(outDir));
+  var safe = title.replace(/[\/:*?"<>|\\]/g, '').trim() || 'Song';
+  var outFile = outDir + '/' + safe + '.pro';
+  writeText(DIR + '/out.b64', ProStencil.bytesToB64(res.bytes));
+  sh('base64 -D -i ' + q(DIR + '/out.b64') + ' -o ' + q(outFile));
+  sh('rm -f ' + q(ex.file));                                       // the temporary export bundle
+  // Import the finished sheet into Prayer Room + playlist
+  Application('ProPresenter').activate(); delay(0.5);
+  sh('open -a ProPresenter ' + q(outFile));
+  var win = waitFor(function () {
+    var w = null;
+    try { p.windows().forEach(function (x) { if (!w && walkPruned(x, 6, 150).els.some(function (e) { return attr(e, 'role') === 'AXPopUpButton'; }) && /import/i.test(attr(x, 'name') + ' ' + attr(x, 'title'))) w = x; }); } catch (e) {}
+    return w;
+  }, 8);
+  if (win) {
+    choosePopup(win, isLibraryMenu, 'Prayer Room');
+    choosePopup(win, isPlaylistMenu, 'Prayer Room');
+    var btn = null;
+    walkPruned(win, 6, 150).els.forEach(function (e) { if (!btn && attr(e, 'role') === 'AXButton' && /^(import|ok|continue)$/i.test(attr(e, 'name') || attr(e, 'title'))) btn = e; });
+    try { btn ? btn.click() : SE.keyCode(36); } catch (e) { SE.keyCode(36); }
+    delay(2);
+    return reply('imported', '“' + title + '” is ready under From VM: ' + res.pages + ' slide' + (res.pages > 1 ? 's' : '') + ' in the Prayer Room layout.', { title: title });
+  }
+  reply('error', 'Formatted “' + title + '” but ProPresenter didn’t show an Import window. The finished file is at ~/SongSpotterHelper/out/' + safe + '.pro; drag it into Prayer Room.');
 }
 
 // ---------- UI map for calibration ----------

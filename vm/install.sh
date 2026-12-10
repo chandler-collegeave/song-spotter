@@ -16,6 +16,7 @@ say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 say "1/6  Downloading the helper…"
 curl -fsSL "$BASE/helper.js?$(date +%s)" -o "$DIR/helper.js"
 curl -fsSL "$BASE/stub.js?$(date +%s)" -o "$DIR/stub.js"
+curl -fsSL "$BASE/../pro-stencil.js?$(date +%s)" -o "$DIR/pro-stencil.js"   # builds Prayer Room song files
 
 say "2/6  Link code"
 # Easy-to-type code: cac-<word>-<word>-<4 digits>. Run with "--new-code" to replace an existing one.
