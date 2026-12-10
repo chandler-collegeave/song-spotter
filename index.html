@@ -127,6 +127,11 @@ code{background:#22262b;padding:1px 5px;border-radius:5px}
 #gres{background:#fff;color:#111;border-radius:10px;margin-top:10px;min-height:0}
 #gres:empty{display:none}
 #gres .gsc-control-cse{padding:8px 12px}
+/* Keep Google's results inside this box even when the engine's layout is set to "Overlay" (a full-screen pop-up) */
+#gres .gsc-results-wrapper-overlay{position:static!important;inset:auto!important;width:auto!important;height:auto!important;max-height:440px;overflow:auto!important;box-shadow:none!important;padding:4px!important;margin:0!important;transform:none!important}
+.gsc-modal-background-image,.gsc-results-close-btn{display:none!important}
+body.gsc-overflow-hidden{overflow:auto!important}
+#gres .gsc-results-wrapper-nooverlay,#gres .gsc-wrapper{max-height:440px;overflow:auto}
 </style>
 <section class="auto" id="autoBox">
   <h2>Automatic web search <span id="autoState"></span></h2>
