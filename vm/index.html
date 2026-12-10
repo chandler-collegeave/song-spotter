@@ -19,6 +19,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 <pre id="cmd2">curl -fsSL https://chandler-collegeave.github.io/song-spotter/vm/install.sh | bash -s -- --new-code</pre>
 <button id="copy2">Copy command (new code)</button> <span id="msg2" style="color:#58d68d;margin-left:10px"></span>
 <h2 style="margin-top:40px;font-size:24px">Troubleshooting</h2>
+<p><b>"Not allowed to send keystrokes"?</b> This wipes the helper's old permission record, restarts it, and opens the permission list so you can grant it fresh.</p>
+<pre id="cmd5">pkill -f "SongSpotterHelper.app/Contents/MacOS"; BID=$(defaults read ~/SongSpotterHelper/SongSpotterHelper.app/Contents/Info CFBundleIdentifier); echo "Helper ID: $BID"; tccutil reset Accessibility "$BID"; tccutil reset AppleEvents "$BID"; open ~/SongSpotterHelper/SongSpotterHelper.app; open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"</pre>
+<button id="copy5">Copy: reset permission</button> <span id="msg5" style="color:#58d68d;margin-left:10px"></span>
 <p>Shows the helper's last messages and the files it saved (no song content).</p>
 <pre id="cmd3">tail -8 ~/SongSpotterHelper/helper.log; ls ~/SongSpotterHelper</pre>
 <button id="copy3">Copy: helper status</button> <span id="msg3" style="color:#58d68d;margin-left:10px"></span>
@@ -37,6 +40,6 @@ function wire(btn,pre,msg){document.getElementById(btn).onclick=async()=>{
   try{await navigator.clipboard.writeText(el.textContent);m.textContent='Copied ✓'}
   catch(_){const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r);m.textContent='Selected. Press ⌘C'}
 }}
-wire('copy','cmd','msg');wire('copy2','cmd2','msg2');wire('copy3','cmd3','msg3');wire('copy4','cmd4','msg4');
+wire('copy','cmd','msg');wire('copy2','cmd2','msg2');wire('copy3','cmd3','msg3');wire('copy4','cmd4','msg4');wire('copy5','cmd5','msg5');
 </script>
 </body></html>
