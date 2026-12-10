@@ -237,6 +237,18 @@
       lines = lines.map(function (l) { return l.trim(); }).filter(Boolean);
       if (lines.length) sections.push({ label: groupLabel(name), name: name, lines: lines });
     });
+    // A second group with the same plain label (e.g. two groups both called "Bridge") has different
+    // words, so number it: b, b2, b3. Labels that already carry a number are left as they are.
+    numberRepeats(sections);
+    return sections;
+  }
+  function numberRepeats(sections) {      // a repeated label gets the next free number: b, b → b, b2; v1, v1 → v1, v2
+    var taken = {};
+    sections.forEach(function (sec) {
+      var l = sec.label; if (!l) return;
+      if (taken[l]) { var base = l.replace(/\d+$/, ''), n = 2; while (taken[base + n]) n++; l = base + n; }
+      sec.label = l; taken[l] = true;
+    });
     return sections;
   }
   function utf8(b) { try { return decodeURIComponent(escape(bytesToStr(b))); } catch (e) { return bytesToStr(b); } }
@@ -282,7 +294,7 @@
     return s;
   }
 
-  var api = { formatBundle: formatBundle, readBundle: readBundle, readSections: readSections, layoutPages: layoutPages, rtfToText: rtfToText, groupLabel: groupLabel, bytesToB64: bytesToB64,
+  var api = { formatBundle: formatBundle, readBundle: readBundle, readSections: readSections, layoutPages: layoutPages, rtfToText: rtfToText, groupLabel: groupLabel, numberRepeats: numberRepeats, bytesToB64: bytesToB64,
     buildPrayerRoom: buildPrayerRoom, build: build, decode: decode, encode: encode, b64ToBytes: b64ToBytes, rtfEscape: rtfEscape };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ProStencil = api;
 })(typeof window !== 'undefined' ? window : this);
