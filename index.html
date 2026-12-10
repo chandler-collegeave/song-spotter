@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Song Spotter</title>
+<meta name="description" content="Listens to the worship leader, identifies the song from your library, and lays out the lyrics for ProPresenter.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f1113">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* VOICE: quiet booth tool, readable at a glance across a dark prayer room
+   IDEA: a confidence monitor: one big answer, everything else small
+   PICTURE: the current song title huge, with a confidence meter under it
+   COLOUR+TYPE: near-black ground, warm white ink, one sky-blue match accent; heavy system sans
+   LAYOUT: now-singing panel on top, matches + heard words below, library in a side drawer */
+:root{color-scheme:dark;--bg:#0f1113;--panel:#181b1f;--line:#2a2f35;--ink:#f3f0e9;--dim:#9aa1a9;--acc:#6cc0ff;--live:#ff5a4f;--ok:#58d68d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.primary{background:var(--acc);color:#04121d;border-color:var(--acc);font-weight:700}
+code{background:#22262b;padding:1px 5px;border-radius:5px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px max(3vw,14px);border-bottom:1px solid var(--line)}
+.brand{font-weight:800;margin-right:auto;font-size:18px}
+.status{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:14px}
+.dot{width:10px;height:10px;border-radius:50%;background:#555}
+.dot.on{background:var(--live);animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.35}}
+</style>
+<header class="bar">
+  <div class="brand">Song Spotter</div>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Not listening</span></div>
+  <div class="vu" id="vu" hidden title="Input level"><span id="vuName">Input</span><span class="vubar"><i id="vuFill"></i></span><span id="vuDb">—</span></div>
+  <style>
+  .vu{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .vu #vuName{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .vubar{width:120px;height:8px;background:var(--panel);border-radius:4px;overflow:hidden}
+  .vubar i{display:block;height:100%;width:0;background:var(--ok)}
+  .vubar i.hot{background:var(--live)}
+  #vuDb{min-width:4.5em;text-align:right}
+  </style>
+  <button class="primary" id="listenBtn">Start listening</button>
+  <button id="lyricsBtn">Show lyrics</button>
+  <button id="libBtn">Library</button>
+</header>
+
+<style>
+.now{padding:clamp(20px,4vw,48px) max(3vw,14px) 20px}
+.label{color:var(--dim);font-size:14px;margin:0 0 6px}
+.title{font-size:clamp(40px,8vw,96px);line-height:1.02;font-weight:800;margin:0;text-wrap:balance}
+.title.empty{color:#4a5058}
+.meter{height:10px;background:var(--panel);border-radius:6px;margin:18px 0 8px;overflow:hidden;max-width:720px}
+.meter>i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--dim);font-size:15px}
+.section{color:var(--acc);font-weight:700}
+.locked{color:var(--ok);font-weight:700}
+</style>
+<section class="now">
+  <p class="label">Now singing</p>
+  <h1 class="title empty" id="title">Waiting for lyrics…</h1>
+  <div class="meter"><i id="meter"></i></div>
+  <div class="meta"><span id="conf">—</span><span class="section" id="sect"></span><span id="lineText"></span><span id="ago"></span><span class="locked" id="lockText"></span></div>
+  <div class="pp" id="pp">
+    <button class="primary" id="ppNext">Copy next</button>
+    <span id="ppParts" class="pp"></span>
+    <span class="hint" id="ppInfo"></span>
+  </div>
+  <p class="hint">ProPresenter: press <code>C</code> to copy the next part, then paste into that box (⌘A, ⌘V). <code>T</code> copies the title, <code>1</code>–<code>9</code> copy a column.</p>
+</section>
+<style>
+.pp{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:18px}
+.pp .hint{margin:0 0 0 6px}
+#ppParts{margin:0;display:contents}
+.pp button.done{border-color:var(--ok);color:var(--ok)}
+.pp button.primary.done{background:var(--ok);color:#06210f}
+.pp[aria-disabled=true]{opacity:.35;pointer-events:none}
+</style>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px;padding:0 max(3vw,14px) 28px}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--dim);font-weight:600}
+.cand{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin-bottom:8px;background:#1f2328}
+.cand.cur{border-color:var(--acc)}
+.cand b{flex:1;font-weight:600}
+.cand small{color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cand .b2{width:70px;height:6px;background:#2c3238;border-radius:4px;overflow:hidden;flex:none}
+.cand .b2 i{display:block;height:100%;background:var(--acc)}
+.heard{font-size:20px;line-height:1.45;min-height:90px;color:var(--dim);overflow-wrap:anywhere}
+.heard em{color:var(--ink);font-style:normal}
+.test{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.test input{flex:1 1 220px;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+.hint{color:var(--dim);font-size:13px;margin:8px 0 0}
+.warn{color:#ffb4ad}
+.find{margin-top:14px;padding:12px;border:1px dashed var(--line);border-radius:12px}
+.find.alert{border:1px solid var(--live);animation:pulse 1.4s 3}
+.find p{margin:0 0 8px;font-size:14px;color:var(--dim)}
+.find q{color:var(--ink)}
+.find .row{display:flex;flex-wrap:wrap;gap:8px}
+.find a{display:inline-flex;align-items:center;min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:#1f2328;color:var(--ink);text-decoration:none}
+.find a:focus-visible{outline:2px solid var(--acc)}
+</style>
+<div class="grid">
+  <div class="card"><h2>Top matches · click one to lock it</h2>
+    <div id="cands"><p class="hint">No matches yet.</p></div>
+    <div class="test"><button id="autoBtn">Back to auto</button></div>
+  </div>
+  <div class="card"><h2>Heard in the last 25 seconds</h2>
+    <div class="heard" id="heard">…</div>
+    <form class="test" id="testForm"><input id="testIn" placeholder="Test without singing: type a lyric line" autocomplete="off"><button>Feed</button><button type="button" id="clearBtn">Clear</button></form>
+    <div class="find" id="find" hidden>
+      <p id="findMsg">Not in your library? Search what was heard:</p>
+      <p><q id="findPhrase"></q></p>
+      <div class="row"><a id="findSS" target="_blank" rel="noopener">Search SongSelect</a><a id="findG" target="_blank" rel="noopener">Search Google</a></div>
+    </div>
+    <p class="hint" id="micHint">Uses the computer's default microphone input. Set it in System Settings → Sound → Input.</p>
+  </div>
+</div>
+
+<style>
+/* Lyric sheet = the ProPresenter "Prayer Room" theme, built on a 1920x1080 stage and scaled to fit.
+   Title: Arial Bold 64, all caps, white, centered, box x240 y0 1440x130.
+   Lyric boxes: Apple Symbols 43, white, top-left, shrink to fit; x 32.7 / 661.1 / 1289.5, y 130.4, 597.8x908.2 */
+.sheet{position:fixed;inset:0;background:#000;z-index:20;display:none;overflow:hidden}
+.sheet.open{display:block}
+.stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:center;color:#fff;background:#000}
+.stage h1{position:absolute;left:240px;top:0;width:1440px;height:130px;margin:0;display:flex;align-items:center;justify-content:center;font:700 64px/1 Arial,Helvetica,sans-serif;text-transform:uppercase;text-align:center}
+.col{position:absolute;top:130.4px;width:597.8px;height:908.2px;overflow:hidden;font:400 43px/1.02 "Apple Symbols","Avenir Next",Helvetica,sans-serif}
+.col .ln{padding-left:.6em;text-indent:-.6em;text-wrap:balance}  /* a long line splits near its middle, indented, never leaving one word alone */
+.col.measure{left:-10000px;top:0;height:auto;overflow:visible;visibility:hidden}
+.col:nth-child(1){left:32.7px}.col:nth-child(2){left:661.1px}.col:nth-child(3){left:1289.5px}
+.blk{margin-bottom:1.02em}
+.sheet.hl .hit{color:var(--acc)}
+.sheet .tools{position:fixed;top:10px;right:10px;display:flex;gap:8px;opacity:.15;transition:opacity .2s}
+.sheet .tools:hover,.sheet .tools:focus-within{opacity:1}
+</style>
+<div class="sheet" id="sheet">
+  <div class="stage" id="stage"><h1 id="sheetTitle"></h1><div id="sheetCols"></div></div>
+  <div class="tools"><button id="slideBtn" hidden>Slide 1 of 1</button><button id="hlBtn">Highlight line: off</button><button id="fsBtn">Full screen</button><button id="sheetClose">Close (Esc)</button></div>
+</div>
+
+<style>
+.drawer{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:30;display:none}
+.drawer.open{display:flex;justify-content:flex-end}
+.dpanel{width:min(720px,100%);height:100%;background:var(--bg);border-left:1px solid var(--line);padding:20px;display:flex;flex-direction:column;gap:12px}
+.dpanel textarea{flex:1;width:100%;font:15px/1.45 ui-monospace,Menlo,monospace;background:#0b0d0f;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;resize:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row .grow{margin-right:auto;color:var(--dim);font-size:14px}
+</style>
+<div class="drawer" id="drawer"><div class="dpanel">
+  <div class="row"><strong class="grow" style="color:var(--ink);font-size:18px">Song library</strong><button id="libClose">Close</button></div>
+  <p class="hint">Start each song with <code># Song Title</code>. Section labels on their own line in parentheses, like <code>(v1)</code> <code>(pc)</code> <code>(c)</code> <code>(b)</code>, show on the lyric sheet but are ignored for matching. The lyric sheet starts column 2 at the first <code>(c)</code> and column 3 at the first <code>(b)</code>; put <code>---</code> on its own line to choose the column breaks yourself. Anything above the first <code>#</code> is ignored. Saved in this browser; use Copy all to keep a backup.</p>
+  <textarea id="libText" spellcheck="false"></textarea>
+  <div class="row"><span class="grow" id="libCount"></span><button id="libCopy">Copy all</button><button class="primary" id="libSave">Save library</button></div>
+</div></div>
+
+<script id="core">
+// ---------- Matching core (no DOM) ----------
+const STOP=new Set('the a an and to of you i my me is it in so we your our be for on that this with all are was how what oh ah yeah im its as at by do from can will just us he his him they there'.split(' '));
+const WINDOW_MS=25000, T_MIN=6, MARGIN=3, GW={1:0.4,2:1,3:2};
+function words(s){return s.toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean).map(w=>/^(o|ooh|ohh|ohhh)$/.test(w)?'oh':w)}
+function grams(ws,n){const o=[];for(let i=0;i+n<=ws.length;i++)o.push(ws.slice(i,i+n).join(' '));return o}
+function isLabel(line){const m=line.trim().match(/^[(\[]([^)\]]{1,24})[)\]]$/);return m?m[1].trim():null}
+function parseLibrary(text){
+  const songs=[];let cur=null,sec=null,brk=false;
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.trim(),h=line.match(/^#\s*(.+)$/);
+    if(h){cur={title:h[1].trim(),sections:[]};sec=null;brk=false;songs.push(cur);continue}
+    if(!cur||!line)continue;
+    if(/^-{3,}$/.test(line)){brk=true;sec=null;continue}   // --- forces a new column
+    const lab=isLabel(line);
+    if(lab!==null){sec={label:lab,lines:[],brk};brk=false;cur.sections.push(sec);continue}
+    if(!sec){sec={label:'',lines:[],brk};brk=false;cur.sections.push(sec)}
+    sec.lines.push(line);
+  }
+  return songs.filter(s=>s.sections.some(x=>x.lines.length));
+}
+function gramSet(ws){return [...ws.filter(w=>!STOP.has(w)).map(w=>'1:'+w),...grams(ws,2).map(g=>'2:'+g),...grams(ws,3).map(g=>'3:'+g)]}
+function buildIndex(songs){
+  const df=new Map();
+  songs.forEach((s,id)=>{
+    s.id=id;s.lineList=[];
+    s.sections.forEach(sec=>sec.lines.forEach(t=>s.lineList.push({text:t,label:sec.label,w:words(t)})));
+    s.lineList.forEach(l=>l.g=new Set(gramSet(l.w)));
+    s.g=new Set(gramSet(s.lineList.flatMap(l=>l.w)));   // grams also run across line breaks
+    s.g.forEach(g=>df.set(g,(df.get(g)||0)+1));
+  });
+  return {songs,df,N:songs.length};
+}
+// wts: [{w,t}] timed words; returns query gram -> weight (newer words count more)
+function queryGrams(wts,now){
+  const q=new Map(),ws=wts.map(x=>x.w),wt=wts.map(x=>Math.max(0.15,1-(now-x.t)/WINDOW_MS));
+  for(let n=1;n<=3;n++)for(let i=0;i+n<=ws.length;i++){
+    if(n===1&&STOP.has(ws[i]))continue;
+    const k=n+':'+ws.slice(i,i+n).join(' '),w=Math.min(...wt.slice(i,i+n));
+    if(!q.has(k)||q.get(k)<w)q.set(k,w);
+  }
+  return q;
+}
+function rank(idx,q){
+  return idx.songs.map(s=>{let sc=0;q.forEach((w,g)=>{if(s.g.has(g))sc+=w*GW[g[0]]*Math.log2(1+idx.N/idx.df.get(g))});return {song:s,score:sc}})
+    .filter(r=>r.score>0).sort((a,b)=>b.score-a.score);
+}
+function bestLine(song,recentWords){
+  const q=new Set(gramSet(recentWords).filter(g=>g[0]!=='1'));let best=null,bs=0;
+  song.lineList.forEach((l,i)=>{let s=0;q.forEach(g=>{if(l.g.has(g))s+=+g[0]});if(s>bs){bs=s;best=i}});
+  return best;
+}
+const SECTION_NAMES={v:'Verse',c:'Chorus',pc:'Pre-chorus',b:'Bridge',tag:'Tag',i:'Intro',o:'Outro',e:'Ending',inst:'Instrumental'};
+// Split sections into 3 columns. Manual --- breaks win; otherwise the
+// first chorus starts column 2 and the first bridge starts column 3.
+function sheetColumns(song){
+  const secs=song.sections,starts=new Set();
+  if(secs.some(s=>s.brk))secs.forEach((s,i)=>{if(s.brk&&i>0)starts.add(i)});
+  else{
+    const c=secs.findIndex(s=>/^(c|ch|chorus)\s*1?$/i.test(s.label));
+    const b=secs.findIndex((s,i)=>i>c&&/^(b|br|bridge)\s*1?$/i.test(s.label));
+    if(c>0)starts.add(c);if(b>0)starts.add(b);
+  }
+  const cols=[[]];let line=0;
+  secs.forEach((s,i)=>{if(starts.has(i))cols.push([]);cols[cols.length-1].push({sec:s,first:line});line+=s.lines.length});
+  return cols;
+}
+function sectionName(l){const m=(l||'').toLowerCase().match(/^([a-z]+)\s*(\d*)$/);if(!m||!SECTION_NAMES[m[1]])return l||'';return SECTION_NAMES[m[1]]+(m[2]?' '+m[2]:'')}
+</script>
+
+<script>
+{
+const KEY='songspotter.library.v1';
+const SEED=`Lines above the first # are ignored.
+Paste your songs below. Start each with "# Song Title", then sections like (v1), (c), (b).
+The two hymns here are public-domain samples you can delete.
+
+# Nothing But the Blood
+(v1)
+What can wash away my sin
+Nothing but the blood of Jesus
+What can make me whole again
+Nothing but the blood of Jesus
+
+(c)
+Oh precious is the flow
+That makes me white as snow
+No other fount I know
+Nothing but the blood of Jesus
+
+(v2)
+For my pardon this I see
+Nothing but the blood of Jesus
+For my cleansing this my plea
+Nothing but the blood of Jesus
+
+# Amazing Grace
+(v1)
+Amazing grace how sweet the sound
+That saved a wretch like me
+I once was lost but now am found
+Was blind but now I see
+
+(v2)
+'Twas grace that taught my heart to fear
+And grace my fears relieved
+How precious did that grace appear
+The hour I first believed
+`;
+const $=id=>document.getElementById(id);
+let libText=SEED;try{const s=localStorage.getItem(KEY);if(s)libText=s}catch(_){}
+let idx=buildIndex(parseLibrary(libText));
+let finals=[],interim=[],current=null,curLine=null,lastHit=0,locked=false,pending={id:null,n:0},lastConf=0,lastRanked=[];
+
+function windowWords(now){
+  finals=finals.filter(x=>now-x.t<WINDOW_MS).slice(-40);
+  return finals.concat(interim.map(w=>({w,t:now})));
+}
+function evaluate(){
+  const now=Date.now(),ws=windowWords(now);
+  if(!ws.length){render();return}
+  const ranked=rank(idx,queryGrams(ws,now));lastRanked=ranked;
+  const top=ranked[0],second=ranked[1]||{score:0};
+  if(!locked&&top){
+    const gap=top.score-second.score;
+    if(top.score>=T_MIN&&gap>=MARGIN){
+      if(current===top.song){lastHit=now;pending={id:null,n:0}}
+      else{
+        pending=pending.id===top.song.id?{id:pending.id,n:pending.n+1}:{id:top.song.id,n:1};
+        if(!current||pending.n>=2||top.score>=T_MIN*3){current=top.song;lastHit=now;pending={id:null,n:0};curLine=null}
+      }
+    }
+    lastConf=current===top.song?Math.min(1,gap/12):0;
+  }
+  if(current){const r=ranked.find(x=>x.song===current);if(r)lastHit=locked?now:lastHit;
+    const bl=bestLine(current,ws.slice(-10).map(x=>x.w));if(bl!==null)curLine=bl}
+  render();
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+// ---------- Search for songs that aren't in the library ----------
+// Uses the most recent sung phrase. Opens SongSelect (your CCLI license) or Google in a new tab;
+// once found, import it with ProPresenter's SongSelect search and add the lyrics to the library.
+let unmatchedSince=0;
+function heardPhrase(){
+  const now=Date.now(),ws=finals.filter(x=>now-x.t<WINDOW_MS).map(x=>x.w).concat(interim);
+  return ws.slice(-9).join(' ');
+}
+function renderFind(){
+  const ph=heardPhrase(),n=ph?ph.split(' ').length:0,top=lastRanked[0],second=lastRanked[1]||{score:0};
+  const matched=top&&top.score>=T_MIN&&top.score-second.score>=MARGIN;
+  if(n>=5&&!matched){if(!unmatchedSince)unmatchedSince=Date.now()}else unmatchedSince=0;
+  const lost=unmatchedSince&&Date.now()-unmatchedSince>4000;   // 4 s of clear singing with no match
+  $('find').hidden=n<4;
+  $('find').classList.toggle('alert',!!lost);
+  $('findMsg').textContent=lost?'No match in your library. Search what was heard:':'Not in your library? Search what was heard:';
+  $('findPhrase').textContent=ph;
+  $('findSS').href='https://songselect.ccli.com/search/results?search='+encodeURIComponent(ph);
+  $('findG').href='https://www.google.com/search?q='+encodeURIComponent(ph+' worship song');
+}
+setInterval(renderFind,1000);
+function render(){
+  const t=$('title');
+  if(current){t.textContent=current.title;t.classList.remove('empty')}else{t.textContent='Waiting for lyrics…';t.classList.add('empty')}
+  const c=locked?1:lastConf;
+  $('meter').style.width=(current?Math.round(c*100):0)+'%';
+  $('conf').textContent=!current?'—':locked?'Locked by you':c>=.66?'High confidence':c>=.33?'Medium confidence':'Low confidence (holding last song)';
+  const l=current&&curLine!==null?current.lineList[curLine]:null;
+  $('sect').textContent=l?sectionName(l.label):'';
+  $('lineText').textContent=l?'“'+l.text+'”':'';
+  $('lockText').textContent=locked?'🔒 Locked':'';
+  const top=lastRanked.slice(0,3),max=top[0]?top[0].score:1;
+  $('cands').innerHTML=top.length?top.map(r=>`<button class="cand${r.song===current?' cur':''}" data-id="${r.song.id}"><b>${esc(r.song.title)}</b><span class="b2"><i style="width:${Math.round(r.score/max*100)}%"></i></span><small>${r.score.toFixed(1)}</small></button>`).join(''):'<p class="hint">No matches yet.</p>';
+  const now=Date.now();
+  $('heard').innerHTML=esc(finals.filter(x=>now-x.t<WINDOW_MS).map(x=>x.w).join(' '))+(interim.length?' <em>'+esc(interim.join(' '))+'</em>':'')||'…';
+  if($('sheet').classList.contains('open'))renderSheet();
+}
+// ---------- Slide layout: fit a song onto 1920x1080 theme slides ----------
+// 1) one slide with the house rule (first chorus -> middle, first bridge -> right)
+// 2) one slide packed in song order
+// 3) several slides, sections kept whole, type shrunk no further than MIN_SIZE
+const COL_H=908.2, MAX_SIZE=43, MIN_SIZE=43, LH=1.02;   // never shrink: legibility across the room comes first; long songs get more slides
+const meas=document.createElement('div');meas.className='col measure';document.body.appendChild(meas);
+let layoutCache=new Map();
+function blockHTML(b,hit){return `<div class="blk">${b.label?`<div>(${esc(b.label)})</div>`:''}${b.lines.map((x,j)=>`<div class="ln${b.first+j===hit?' hit':''}">${esc(x)}</div>`).join('')}</div>`}
+function hOf(b,s){meas.style.fontSize=s+'px';meas.innerHTML=blockHTML(b,-1);return meas.firstChild.getBoundingClientRect().height}
+function blocks(song,s){   // sections -> blocks; a section taller than a column is split at a line
+  const out=[];let first=0;
+  song.sections.forEach(sec=>{
+    let lines=sec.lines.slice(),label=sec.label,start=first,part=0;first+=lines.length;
+    while(lines.length){
+      let n=lines.length;
+      while(n>1&&hOf({label,lines:lines.slice(0,n),first:0},s)>COL_H)n--;
+      const b={label,lines:lines.slice(0,n),first:start,sec,part:part++};b.h=hOf(b,s);out.push(b);
+      lines=lines.slice(n);start+=n;label=sec.label?sec.label+' cont.':'';
+    }
+  });
+  return out;
+}
+const colH=(col,s)=>col.reduce((a,b,i)=>a+b.h+(i?s*LH:0),0);
+function pack(bs,s){const cols=[];let cur=[];
+  bs.forEach(b=>{if(cur.length&&colH(cur.concat(b),s)>COL_H){cols.push(cur);cur=[b]}else cur.push(b)});
+  if(cur.length)cols.push(cur);return cols}
+function houseRule(bs,s){
+  if(bs.some(b=>b.part>0))return null;
+  const cols=sheetColumns({sections:bs.map(b=>b.sec)});
+  if(cols.length>3)return null;
+  const out=cols.map(c=>c.map(x=>bs.find(b=>b.sec===x.sec)));
+  return out.every(c=>colH(c,s)<=COL_H)?out:null;
+}
+function layoutSong(song){
+  if(layoutCache.has(song))return layoutCache.get(song);
+  let L=null;
+  for(let s=MAX_SIZE;s>=MIN_SIZE&&!L;s--){const c=houseRule(blocks(song,s),s);if(c)L={s,slides:[c],how:'house'}}
+  for(let s=MAX_SIZE;s>=MIN_SIZE&&!L;s--){const c=pack(blocks(song,s),s);if(c.length<=3)L={s,slides:[c],how:'packed'}}
+  if(!L){let pick=null;
+    for(let s=MAX_SIZE;s>=MIN_SIZE;s--){const c=pack(blocks(song,s),s),n=Math.ceil(c.length/3);if(!pick||n<pick.n)pick={n,s,c}}
+    L={s:pick.s,slides:[],how:'multi'};for(let i=0;i<pick.c.length;i+=3)L.slides.push(pick.c.slice(i,i+3));}
+  layoutCache.set(song,L);return L;
+}
+function colText(col){return col.map(b=>(b.label?'('+b.label+')\n':'')+b.lines.join('\n')).join('\n\n')}
+let sheetSlide=0,manualUntil=0;
+function slideOfLine(L,line){return L.slides.findIndex(sl=>sl.some(c=>c.some(b=>line>=b.first&&line<b.first+b.lines.length)))}
+function renderSheet(){
+  if(!current){$('sheetTitle').textContent='No song yet';$('sheetCols').innerHTML='';$('slideBtn').hidden=true;return}
+  const L=layoutSong(current);
+  if(Date.now()>manualUntil&&curLine!==null){const k=slideOfLine(L,curLine);if(k>=0)sheetSlide=k}
+  sheetSlide=Math.max(0,Math.min(sheetSlide,L.slides.length-1));
+  $('sheetTitle').textContent=current.title;
+  $('sheetCols').innerHTML=L.slides[sheetSlide].map(col=>`<div class="col" style="font-size:${L.s}px">${col.map(b=>blockHTML(b,curLine)).join('')}</div>`).join('');
+  $('slideBtn').hidden=L.slides.length<2;$('slideBtn').textContent=`Slide ${sheetSlide+1} of ${L.slides.length} ▸`;
+  fitStage();
+}
+function stepSlide(d){if(!current)return;const n=layoutSong(current).slides.length;sheetSlide=(sheetSlide+d+n)%n;manualUntil=Date.now()+20000;renderSheet()}
+$('slideBtn').onclick=()=>stepSlide(1);
+function fitStage(){const k=Math.min(innerWidth/1920,innerHeight/1080);$('stage').style.transform=`translate(-50%,-50%) scale(${k})`}
+addEventListener('resize',()=>{if($('sheet').classList.contains('open'))fitStage()});
+// ---------- Copy for ProPresenter ----------
+let ppSong=null,ppParts=[],ppStep=0,ppDone=new Set();
+function buildParts(song){
+  const L=layoutSong(song),P=[{name:'Title',text:song.title}],multi=L.slides.length>1;
+  L.slides.forEach((sl,i)=>sl.forEach((col,j)=>P.push({name:(multi?`Slide ${i+1} `:'')+['Left','Middle','Right'][j],text:colText(col)})));
+  return {P,L};
+}
+async function copyText(t){
+  try{await navigator.clipboard.writeText(t);return true}catch(_){}
+  const ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+  let ok=false;try{ok=document.execCommand('copy')}catch(_){}ta.remove();return ok;
+}
+function ppSync(){
+  if(current===ppSong)return;
+  ppSong=current;ppStep=0;ppDone=new Set();ppParts=[];
+  if(current){const {P,L}=buildParts(current);ppParts=P;
+    $('ppParts').innerHTML=P.map((p,i)=>`<button data-part="${i}">${esc(p.name)}</button>`).join('');
+    $('ppInfo').textContent=`${L.slides.length} slide${L.slides.length>1?'s':''} · ${L.s} pt${L.s<MAX_SIZE?' (shrunk to fit)':''}`+(L.slides.length>1?' · duplicate the slide for each extra one':'');
+  }else{$('ppParts').innerHTML='';$('ppInfo').textContent=''}
+}
+function ppRender(){
+  ppSync();
+  $('pp').setAttribute('aria-disabled',current?'false':'true');
+  document.querySelectorAll('#ppParts [data-part]').forEach(b=>b.classList.toggle('done',ppDone.has(+b.dataset.part)));
+  const n=$('ppNext'),all=ppParts.length&&ppStep>=ppParts.length;n.classList.toggle('done',!!all);
+  n.textContent=!ppParts.length?'Copy next':all?`All ${ppParts.length} copied ✓ (C to restart)`:'Copy next: '+ppParts[ppStep].name;
+}
+async function ppCopy(i){
+  ppSync();if(!ppParts[i])return;
+  if(await copyText(ppParts[i].text)){ppDone.add(i);ppStep=i+1}else hint('Copy was blocked by the browser. Open the page from localhost (see notes).',true);
+  ppRender();
+}
+$('ppNext').onclick=()=>{ppSync();if(ppStep>=ppParts.length){ppStep=0;ppDone=new Set()}ppCopy(ppStep)};
+$('ppParts').onclick=e=>{const b=e.target.closest('[data-part]');if(b)ppCopy(+b.dataset.part)};
+document.addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
+  const k=e.key.toLowerCase(),open=$('sheet').classList.contains('open');
+  if(open&&(k==='arrowright'||k==='pagedown'||k===' ')){e.preventDefault();stepSlide(1)}
+  else if(open&&(k==='arrowleft'||k==='pageup')){e.preventDefault();stepSlide(-1)}
+  else if(k==='c'){e.preventDefault();$('ppNext').click()}
+  else if(k==='t')ppCopy(0);else if(/^[1-9]$/.test(k))ppCopy(+k);
+});
+setInterval(ppRender,500);
+$('hlBtn').onclick=()=>{const on=$('sheet').classList.toggle('hl');$('hlBtn').textContent='Highlight line: '+(on?'on':'off')};
+$('fsBtn').onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():$('sheet').requestFullscreen()}catch(_){}};
+setInterval(()=>{if(current&&!locked){const s=Math.round((Date.now()-lastHit)/1000);$('ago').textContent=s<3?'matching now':'last match '+s+'s ago'}else $('ago').textContent='';
+  if(finals.length&&Date.now()-finals[finals.length-1].t>2000)render()},1000);
+
+// ---------- Speech ----------
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,listening=false;
+function hint(msg,warn){const h=$('micHint');h.textContent=msg;h.classList.toggle('warn',!!warn)}
+function setListen(){$('dot').classList.toggle('on',listening);$('statusText').textContent=listening?'Listening':'Not listening';$('listenBtn').textContent=listening?'Stop listening':'Start listening'}
+function addFinal(text){const now=Date.now();words(text).forEach(w=>finals.push({w,t:now}))}
+// ---------- Input meter (diagnostics): shows which input Chrome hears and its level ----------
+let meter=null,lastResultAt=0,startedAt=0;
+async function startMeter(){
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    const ctx=new AudioContext(),an=ctx.createAnalyser();an.fftSize=2048;ctx.createMediaStreamSource(stream).connect(an);
+    const buf=new Float32Array(an.fftSize),tr=stream.getAudioTracks()[0];
+    $('vu').hidden=false;$('vuName').textContent=tr.label||'Input';
+    let peak=-90;
+    const tick=()=>{if(!meter)return;an.getFloatTimeDomainData(buf);let s=0;for(const v of buf)s+=v*v;
+      const db=Math.max(-90,20*Math.log10(Math.sqrt(s/buf.length)||1e-9));peak=Math.max(db,peak-1.2);
+      $('vuFill').style.width=Math.max(0,Math.min(100,(peak+60)/60*100))+'%';$('vuFill').classList.toggle('hot',peak>-6);
+      $('vuDb').textContent=peak<=-89?'silent':peak.toFixed(0)+' dB';requestAnimationFrame(tick)};
+    meter={stream,ctx};tick();
+    tr.onended=()=>hint('The input device disconnected. Check the cable or Dante routing, then press Start listening again.',true);
+  }catch(err){
+    $('vu').hidden=false;$('vuName').textContent='No input';$('vuDb').textContent='';
+    const n=err&&err.name;
+    hint(n==='NotAllowedError'?'Chrome is not allowed to use the microphone. On the Mac: System Settings → Privacy & Security → Microphone → turn on Google Chrome, then quit and reopen Chrome.'
+      :n==='NotFoundError'?'No microphone found. Plug in or select an input in System Settings → Sound → Input.'
+      :n==='NotReadableError'?'The input is in use or unavailable to Chrome. Check System Settings → Privacy & Security → Microphone → Google Chrome, and that the input device is connected.'
+      :'Couldn\'t open the microphone ('+(n||err)+').',true);
+  }
+}
+function stopMeter(){if(meter){meter.stream.getTracks().forEach(t=>t.stop());meter.ctx.close();meter=null}$('vu').hidden=true}
+setInterval(()=>{   // warn if audio is coming in but no words are being recognised
+  if(!listening||!startedAt)return;const quiet=Date.now()-Math.max(lastResultAt,startedAt);
+  if(quiet>12000&&meter&&$('vuDb').textContent!=='silent')hint('Hearing audio but no words yet. Check that the speech engine can reach the internet, and that the level is above about −40 dB while someone sings.',true);
+},3000);
+function start(){
+  if(!SR){hint('This browser has no built-in speech recognition. Open Song Spotter in Google Chrome.',true);return}
+  rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang='en-US';
+  rec.onaudiostart=()=>{$('statusText').textContent='Listening'};
+  rec.onspeechstart=()=>{$('statusText').textContent='Listening · hearing speech'};
+  rec.onresult=e=>{lastResultAt=Date.now();let im='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)addFinal(r[0].transcript);else im+=r[0].transcript+' '}interim=words(im);hint('Hearing words ✓');evaluate()};
+  rec.onerror=e=>{const m={
+      'not-allowed':'Microphone blocked. Click the mic icon at the right of Chrome\'s address bar → Always allow, then press Start listening.',
+      'service-not-allowed':'Chrome\'s speech service is blocked on this computer. Make sure you are using Google Chrome (not another browser) and are signed in to the Mac normally.',
+      'audio-capture':'Chrome can\'t capture audio. On the Mac: System Settings → Privacy & Security → Microphone → turn on Google Chrome, then quit and reopen Chrome. Also check System Settings → Sound → Input.',
+      'network':'Chrome\'s speech service can\'t be reached. It needs an internet connection (Google\'s servers).',
+      'language-not-supported':'English speech recognition isn\'t available in this browser.'}[e.error];
+    if(m){hint(m,true);if(e.error!=='network'){listening=false;setListen();stopMeter()}}};
+  rec.onend=()=>{interim=[];if(listening)setTimeout(()=>{try{rec.start()}catch(_){}},150)};
+  listening=true;startedAt=Date.now();lastResultAt=0;setListen();hint('Starting… sing or talk into the mic.');
+  startMeter();try{rec.start()}catch(_){}
+}
+function stop(){listening=false;setListen();stopMeter();try{rec&&rec.stop()}catch(_){}}
+
+// ---------- UI ----------
+$('listenBtn').onclick=()=>listening?stop():start();
+$('testForm').onsubmit=e=>{e.preventDefault();addFinal($('testIn').value);$('testIn').value='';evaluate()};
+$('clearBtn').onclick=()=>{finals=[];interim=[];current=null;curLine=null;locked=false;lastRanked=[];lastConf=0;render()};
+$('cands').onclick=e=>{const b=e.target.closest('.cand');if(!b)return;current=idx.songs[+b.dataset.id];locked=true;curLine=null;evaluate()};
+$('autoBtn').onclick=()=>{locked=false;evaluate()};
+$('lyricsBtn').onclick=()=>{$('sheet').classList.add('open');renderSheet()};
+$('sheetClose').onclick=()=>$('sheet').classList.remove('open');
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('sheet').classList.remove('open');$('drawer').classList.remove('open')}});
+function countText(){const n=idx.songs.length,l=idx.songs.reduce((a,s)=>a+s.lineList.length,0);$('libCount').textContent=`${n} song${n===1?'':'s'}, ${l} lines`}
+$('libBtn').onclick=()=>{$('libText').value=libText;countText();$('drawer').classList.add('open')};
+$('libClose').onclick=()=>$('drawer').classList.remove('open');
+$('libSave').onclick=()=>{libText=$('libText').value;layoutCache=new Map();idx=buildIndex(parseLibrary(libText));current=null;curLine=null;locked=false;lastRanked=[];
+  try{localStorage.setItem(KEY,libText)}catch(_){};countText();$('libSave').textContent='Saved ✓';setTimeout(()=>$('libSave').textContent='Save library',1500);evaluate()};
+$('libCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('libText').value);$('libCopy').textContent='Copied ✓'}catch(_){$('libText').select();$('libCopy').textContent='Press ⌘C'}setTimeout(()=>$('libCopy').textContent='Copy all',1500)};
+render();
+window.SS={layoutSong,colH,show:(i,sl)=>{current=idx.songs[i];if(sl!=null){sheetSlide=sl;manualUntil=Date.now()+1e7}render();renderSheet()},cur:()=>current};
+}
+</script>
+</body></html>
