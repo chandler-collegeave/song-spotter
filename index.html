@@ -208,9 +208,9 @@ body.gsc-overflow-hidden{overflow:auto!important}
   </div>
   <div class="row"><input id="cxIn" placeholder="e.g. 0123456789abcdef0" autocomplete="off" style="flex:1 1 240px;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px"><button id="cxSave">Save ID</button></div>
   <div class="row" style="border-top:1px solid var(--line);padding-top:12px">
-    <label for="vmIn" class="grow" style="color:var(--ink)">VM link code (shown at the end of the VM installer)</label>
+    <label for="vmIn" class="grow" style="color:var(--ink)">VM link code (shown at the end of the VM installer, like cac-river-lamp-4821)</label>
   </div>
-  <div class="row"><input id="vmIn" placeholder="ss-…" autocomplete="off" style="flex:1 1 240px;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px"><button id="vmSave">Save code</button><button id="vmTest">Test VM link</button></div>
+  <div class="row"><input id="vmIn" placeholder="cac-river-lamp-4821" autocomplete="off" style="flex:1 1 240px;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px"><button id="vmSave">Save code</button><button id="vmTest">Test VM link</button></div>
   <p class="hint" id="vmTestOut" style="margin:0"></p>
 </div></div>
 
@@ -509,7 +509,7 @@ async function vmSend(o){
   catch(_){vmSay('Couldn\'t reach the VM link service (check internet).','bad');return false}
 }
 $('vmIn').value=vmTopic;
-$('vmSave').onclick=()=>{vmTopic=$('vmIn').value.trim();try{localStorage.setItem(VM_KEY,vmTopic)}catch(_){}
+$('vmSave').onclick=()=>{vmTopic=$('vmIn').value.trim().toLowerCase().replace(/\s+/g,'-');$('vmIn').value=vmTopic;try{localStorage.setItem(VM_KEY,vmTopic)}catch(_){}
   $('vmSave').textContent=vmTopic?'Saved ✓':'Cleared';setTimeout(()=>$('vmSave').textContent='Save code',1500);vmConnect()};
 $('vmTest').onclick=async()=>{$('vmTestOut').textContent='Testing…';$('vmTestOut').className='hint';const t0=Date.now();
   if(!await vmSend({cmd:'ping'}))return;

@@ -17,9 +17,18 @@ say "1/6  Downloading the helper…"
 curl -fsSL "$BASE/helper.js?$(date +%s)" -o "$DIR/helper.js"
 
 say "2/6  Link code"
+# Easy-to-type code: cac-<word>-<word>-<4 digits>. Run with "--new-code" to replace an existing one.
+WORDS=(amber anchor apple arrow aspen basin beacon birch bloom breeze brook candle canyon cedar cloud clover coast comet coral crane creek dawn delta dove ember falcon fern field flame forest garden glade harbor hazel heron hill island ivy lake lamp lantern leaf linen maple meadow mesa mist moon north oak ocean olive orchard pebble pine prairie quartz rain reed ridge river robin sage shore sky slate snow spring spruce star stone summit sun thistle tide valley willow)
+pick() { echo "${WORDS[$((RANDOM % ${#WORDS[@]}))]}"; }
 TOPIC=""
 [ -f "$DIR/config.json" ] && TOPIC=$(sed -n 's/.*"topic":"\([^"]*\)".*/\1/p' "$DIR/config.json")
-if [ -z "$TOPIC" ]; then TOPIC="ss-$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 24)"; echo "Made a new private link code."; else echo "Keeping the existing link code."; fi
+if [ "${1:-}" = "--new-code" ] || [ -z "$TOPIC" ]; then
+  W1=$(pick); W2=$(pick); while [ "$W2" = "$W1" ]; do W2=$(pick); done
+  TOPIC="cac-$W1-$W2-$(printf '%04d' $((RANDOM % 10000)))"
+  echo "Made a new link code."
+else
+  echo "Keeping the existing link code. (Run with --new-code to make a new one.)"
+fi
 
 say "3/6  Finding the Prayer Room library on this VM…"
 SEARCH=("$HOME/Library" "$HOME/Documents")

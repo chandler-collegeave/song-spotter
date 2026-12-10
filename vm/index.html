@@ -15,6 +15,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 <p>Run this on the ProPresenter VM only.</p>
 <pre id="cmd">curl -fsSL https://chandler-collegeave.github.io/song-spotter/vm/install.sh | bash</pre>
 <button id="copy">Copy command</button> <span id="msg" style="color:#58d68d;margin-left:10px"></span>
+<p style="margin-top:28px">Want a new, easier link code (like <code>cac-river-lamp-4821</code>)? Use this one instead. You'll need to enter the new code in Song Spotter afterwards.</p>
+<pre id="cmd2">curl -fsSL https://chandler-collegeave.github.io/song-spotter/vm/install.sh | bash -s -- --new-code</pre>
+<button id="copy2">Copy command (new code)</button> <span id="msg2" style="color:#58d68d;margin-left:10px"></span>
 <ol>
   <li>Click <b>Copy command</b>.</li>
   <li>Open <b>Terminal</b> (Spotlight: press ⌘ Space, type Terminal, press Return).</li>
@@ -22,10 +25,11 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
   <li>When it finishes, write down the <b>link code</b> it prints (starts with <code>ss-</code>).</li>
 </ol>
 <script>
-document.getElementById('copy').onclick=async()=>{
-  const t=document.getElementById('cmd').textContent;
-  try{await navigator.clipboard.writeText(t);document.getElementById('msg').textContent='Copied ✓'}
-  catch(_){const r=document.createRange();r.selectNodeContents(document.getElementById('cmd'));const s=getSelection();s.removeAllRanges();s.addRange(r);document.getElementById('msg').textContent='Selected. Press ⌘C'}
-};
+function wire(btn,pre,msg){document.getElementById(btn).onclick=async()=>{
+  const el=document.getElementById(pre),m=document.getElementById(msg);
+  try{await navigator.clipboard.writeText(el.textContent);m.textContent='Copied ✓'}
+  catch(_){const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r);m.textContent='Selected. Press ⌘C'}
+}}
+wire('copy','cmd','msg');wire('copy2','cmd2','msg2');
 </script>
 </body></html>
