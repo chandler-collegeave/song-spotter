@@ -124,9 +124,9 @@ function rowScore(texts, req) {
     if (a && b && a !== b) return -1;                  // Doxology (Old 100th) is not Doxology (All Praise)
     score = (b && !a) ? 2 : 5;                         // asked for "(All Praise)" but this one has no brackets: too weak to pick
   } else return -1;
-  var rest = normFull(texts.slice(1).join(' '));
-  if (rest && req.artist.length) {
-    var hits = req.artist.filter(function (w) { return (' ' + rest + ' ').indexOf(' ' + w + ' ') >= 0; }).length;
+  var rest = normFull(texts.slice(1).join(' ')), aw = (req.artistAll && req.artistAll.length) ? req.artistAll : req.artist;
+  if (rest && aw.length) {
+    var hits = aw.filter(function (w) { return (' ' + rest + ' ').indexOf(' ' + w + ' ') >= 0; }).length;
     score += hits ? 3 : -2;
   }
   return score;
@@ -275,8 +275,12 @@ function importSong(title, hint, heard) {
 
   // "Artist – Title" from a web result: search with the title part
   var dash = title.match(/^(.+?)\s+[–—-]\s+(.+)$/);
-  if (dash) { hint = dash[1] + ' ' + hint; title = dash[2].trim(); }
-  var req = { title: title, artist: hintWords(hint, title), heard: heard };
+  var typedArtist = '';
+  if (dash) { typedArtist = dash[1]; hint = dash[1] + ' ' + hint; title = dash[2].trim(); }
+  // artist: words from the result title (first line); artistAll also counts the web snippet, for scoring only
+  var req = { title: title, artist: hintWords(hint.split('\n')[0], title), heard: heard };
+  req.artistAll = hintWords(hint, title);
+  req.artistQuery = typedArtist ? hintWords(typedArtist, title) : req.artist;   // what gets added to the SongSelect search
   log('request: ' + title + ' | artist hints: ' + req.artist.join(' ') + ' | heard words: ' + normFull(heard).split(' ').length);
 
   // 1) Library first: an exact title match means it's already in Prayer Room
@@ -286,10 +290,11 @@ function importSong(title, hint, heard) {
   if (lib.error) { inspect('search', field); SE.keyCode(53); return reply('calibrate', 'Couldn’t find the search sources on the VM. Add “' + title + '” by hand; the helper saved a UI map.'); }
   var libTexts = lib.rows.map(rowTexts);
   log('library rows: ' + libTexts.map(function (t) { return '[' + t.join(' · ') + ']'; }).join(' '));
-  var k = bestRow(libTexts, req);
+  var libOk = libTexts.map(function (t) { return t.length < 2 || /prayer\s*room/i.test(t.slice(1).join(' ')) ? [t[0]] : []; });
+  var k = bestRow(libOk, req);
   if (k === -2) {
     SE.keyCode(53);
-    var names = libTexts.filter(function (t) { return rowScore(t, req) >= 0; }).map(function (t) { return t[0]; });
+    var names = libOk.filter(function (t) { return rowScore(t, req) >= 5; }).map(function (t) { return t[0]; });
     return reply('error', 'More than one song in Prayer Room matches “' + title + '”: ' + names.join(', ') + '. Send the full title (e.g. with the part in brackets).');
   }
   if (k >= 0) {
@@ -308,28 +313,39 @@ function importSong(title, hint, heard) {
   // 2) Not in the library: import from SongSelect.
   // Fast path, like a person: type the title, wait for results, ↓ to the top result, Return to import.
   reply('working', 'Not in the library. Searching SongSelect for “' + title + '”…');
-  typeIn(field, lib.srcs, 1, title);
-  var ph = placeholder(field);
-  if (ph && !/songselect/i.test(ph)) {
-    inspect('search', field); SE.keyCode(53);
-    return reply('calibrate', 'Couldn’t switch the VM’s search to SongSelect (it shows “' + ph + '”). Import “' + title + '” by hand.');
-  }
-  delay(3);                                                      // SongSelect results come from the internet
-  var picked = '', pickIdx = 0;
-  var ssRows = waitFor(function () { var r = firstRows(lib.cont, 6); return r.length ? r : null; }, 4) || [];
-  var ssTexts = ssRows.map(rowTexts);
-  log('songselect rows: ' + ssTexts.map(function (t) { return '[' + t.join(' · ') + ']'; }).join(' '));
-  if (ssTexts.length && ssTexts.some(function (t) { return t.length; })) {
-    pickIdx = bestRow(ssTexts, req);
-    if (pickIdx === -1) {
-      SE.keyCode(53);
-      return reply('notfound', 'SongSelect has no exact match for “' + title + '”. Top results: ' + ssTexts.slice(0, 3).map(function (t) { return t.join(' – '); }).join('; ') + '. Check the title and try again.');
+  // SongSelect's search ranks loosely ("Doxology (All Praise)" doesn't put the Cody Carnes song near the top,
+  // "doxology carnes" does), so try a few queries and read the results each time.
+  var plain = title.replace(/[()\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  var queries = [];
+  if (req.artistQuery.length) queries.push(baseTitle + ' ' + req.artistQuery.slice(0, 3).join(' '));   // title + artist
+  queries.push(plain);
+  if (baseTitle !== plain) queries.push(baseTitle);
+  var picked = '', pickIdx = -1, pickRow = null, seenTexts = [], readable = false;
+  for (var qi = 0; qi < queries.length && pickIdx < 0; qi++) {
+    typeIn(field, lib.srcs, 1, queries[qi]);
+    if (qi === 0) {
+      var ph = placeholder(field);
+      if (ph && !/songselect/i.test(ph)) {
+        inspect('search', field); SE.keyCode(53);
+        return reply('calibrate', 'Couldn’t switch the VM’s search to SongSelect (it shows “' + ph + '”). Import “' + title + '” by hand.');
+      }
     }
-    if (pickIdx === -2) {                                        // same title, can't tell which: prefer one whose artist is in the hint, else the first
-      pickIdx = 0; for (var j = 0; j < ssTexts.length; j++) if (rowScore(ssTexts[j], req) >= 8) { pickIdx = j; break; }
-    }
-    picked = ssTexts[pickIdx].join(' – ');
+    delay(3);                                                    // SongSelect results come from the internet
+    var ssRows = waitFor(function () { var r = firstRows(lib.cont, 10); return r.length ? r : null; }, 4) || [];
+    var ssTexts = ssRows.map(rowTexts);
+    log('songselect “' + queries[qi] + '”: ' + ssTexts.map(function (t) { return '[' + t.join(' · ') + ']'; }).join(' '));
+    if (!ssTexts.some(function (t) { return t.length; })) continue;
+    readable = true; seenTexts = seenTexts.concat(ssTexts);
+    var k2 = bestRow(ssTexts, req);
+    if (k2 === -2) { k2 = 0; for (var j = 0; j < ssTexts.length; j++) if (rowScore(ssTexts[j], req) >= 8) { k2 = j; break; } if (rowScore(ssTexts[k2], req) < 5) k2 = -1; }
+    if (k2 >= 0) { pickIdx = k2; pickRow = ssRows[k2]; picked = ssTexts[k2].join(' – '); }
   }
+  if (pickIdx < 0) {
+    SE.keyCode(53);
+    if (!readable) return reply('error', 'Couldn’t read SongSelect’s results on the VM, so nothing was imported. Import “' + title + '” by hand.');
+    return reply('notfound', 'SongSelect has no exact match for “' + title + '”' + (req.artist.length ? '' : ' (adding the artist helps, e.g. “Cody Carnes – Doxology (All Praise)”)') + '. Closest: ' + seenTexts.slice(0, 3).map(function (t) { return t.join(' – '); }).join('; ') + '.');
+  }
+  log('songselect pick ' + pickIdx + ': ' + picked);
   try { clickCenter(field); } catch (e) {}
   delay(0.2);
   for (var d2 = 0; d2 <= pickIdx; d2++) { SE.keyCode(125); delay(0.15); }  // ↓ to the chosen result
@@ -338,10 +354,8 @@ function importSong(title, hint, heard) {
   var dlg = waitFor(function () { return importWindow(p); }, 5);
   if (!dlg) {
     // Slow fallback: find and click the top result
-    var rows = waitFor(function () { var r = firstRows(lib.cont, 1); return r.length ? r : null; }, 8) || [];
-    if (!rows.length) { SE.keyCode(53); return reply('notfound', 'SongSelect found nothing for “' + title + '”. Check the title and try again.'); }
-    picked = rowTexts(rows[0]).join(' – ');
-    try { clickCenter(rows[0]); } catch (e) {}
+    if (!pickRow) { SE.keyCode(53); return reply('error', 'The Import window didn’t open. Import “' + title + '” by hand.'); }
+    try { clickCenter(pickRow); } catch (e) {}           // the chosen result, never just the top one
     delay(0.5); SE.keyCode(36);
     dlg = waitFor(function () { return importWindow(p); }, 8);
   }

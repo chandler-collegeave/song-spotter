@@ -155,7 +155,7 @@ body.gsc-overflow-hidden{overflow:auto!important}
   <p class="hint" id="autoHint">When a song isn't in your library, Song Spotter searches lyric sites for what it heard and shows the results here.</p>
   <div class="vmrow" id="vmRow" hidden>
     <label for="vmTitle">Import on VM:</label>
-    <input id="vmTitle" placeholder="Song title as it appears in SongSelect" autocomplete="off">
+    <input id="vmTitle" placeholder="Title, or Artist – Title (artist helps pick the right version)" autocomplete="off">
     <button class="primary" id="vmGo">Import on VM</button>
   </div>
   <p class="hint" id="vmStatus" hidden></p>
@@ -530,7 +530,9 @@ function cleanResultTitle(t){
 }
 let vmHint='';
 new MutationObserver(()=>{const a=document.querySelector('#gres a.gs-title');if(!a)return;
-  const t=cleanResultTitle(a.textContent||'');if(t&&document.activeElement!==$('vmTitle')){$('vmTitle').value=t;vmHint=a.textContent||''}}).observe($('gres'),{childList:true,subtree:true});
+  const t=cleanResultTitle(a.textContent||'');if(t&&document.activeElement!==$('vmTitle')){$('vmTitle').value=t;
+    const box=a.closest('.gsc-webResult,.gsc-result'),sn=box&&box.querySelector('.gs-snippet');   // the snippet usually names the artist
+    vmHint=(a.textContent||'')+'\n'+(sn?sn.textContent:'')}}).observe($('gres'),{childList:true,subtree:true});
 vmConnect();
 if(cx)loadGoogle();else $('autoHint').textContent='Off. To turn it on, open Library and paste your Google search engine ID at the bottom.';
 function render(){
