@@ -113,7 +113,7 @@ code{background:#22262b;padding:1px 5px;border-radius:5px}
   </div>
   <div class="card"><h2>Heard in the last 25 seconds</h2>
     <div class="heard" id="heard">…</div>
-    <form class="test" id="testForm"><input id="testIn" placeholder="Test without singing: type a lyric line" autocomplete="off"><button>Feed</button><button type="button" id="clearBtn">Clear</button></form>
+    <form class="test" id="testForm"><input id="testIn" placeholder="Type a lyric line: matches update as you type" autocomplete="off"><button type="button" id="clearBtn">Clear</button></form>
     <div class="find" id="find" hidden>
       <p id="findMsg">Not in your library? Search what was heard:</p>
       <p><q id="findPhrase"></q></p>
@@ -407,11 +407,11 @@ The hour I first believed
 const $=id=>document.getElementById(id);
 let libText=SEED;try{const s=localStorage.getItem(KEY);if(s)libText=s}catch(_){}
 let idx=buildIndex(parseLibrary(libText));
-let finals=[],interim=[],current=null,curLine=null,lastHit=0,locked=false,pending={id:null,n:0},lastConf=0,lastRanked=[];
+let finals=[],interim=[],typed=[],current=null,curLine=null,lastHit=0,locked=false,pending={id:null,n:0},lastConf=0,lastRanked=[];
 
 function windowWords(now){
   finals=finals.filter(x=>now-x.t<WINDOW_MS).slice(-40);
-  return finals.concat(interim.map(w=>({w,t:now})));
+  return finals.concat(interim.concat(typed).map(w=>({w,t:now})));
 }
 function evaluate(){
   const now=Date.now(),ws=windowWords(now);
@@ -439,7 +439,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 // once found, import it with ProPresenter's SongSelect search and add the lyrics to the library.
 let unmatchedSince=0;
 function heardPhrase(){
-  const now=Date.now(),ws=finals.filter(x=>now-x.t<WINDOW_MS).map(x=>x.w).concat(interim);
+  const now=Date.now(),ws=finals.filter(x=>now-x.t<WINDOW_MS).map(x=>x.w).concat(interim,typed);
   return ws.slice(-9).join(' ');
 }
 function renderFind(){
@@ -543,7 +543,7 @@ function render(){
   const top=lastRanked.slice(0,3),max=top[0]?top[0].score:1;
   $('cands').innerHTML=top.length?top.map(r=>`<button class="cand${r.song===current?' cur':''}" data-id="${r.song.id}"><b>${esc(r.song.title)}</b><span class="b2"><i style="width:${Math.round(r.score/max*100)}%"></i></span><small>${r.score.toFixed(1)}</small></button>`).join(''):'<p class="hint">No matches yet.</p>';
   const now=Date.now();
-  $('heard').innerHTML=esc(finals.filter(x=>now-x.t<WINDOW_MS).map(x=>x.w).join(' '))+(interim.length?' <em>'+esc(interim.join(' '))+'</em>':'')||'…';
+  $('heard').innerHTML=esc(finals.filter(x=>now-x.t<WINDOW_MS).map(x=>x.w).join(' '))+(interim.length||typed.length?' <em>'+esc(interim.concat(typed).join(' '))+'</em>':'')||'…';
   if($('sheet').classList.contains('open'))renderSheet();
 }
 // ---------- Slide layout: fit a song onto 1920x1080 theme slides ----------
@@ -726,8 +726,11 @@ function stop(){listening=false;setListen();stopMeter();try{rec&&rec.stop()}catc
 
 // ---------- UI ----------
 $('listenBtn').onclick=()=>listening?stop():start();
-$('testForm').onsubmit=e=>{e.preventDefault();addFinal($('testIn').value);$('testIn').value='';evaluate()};
-$('clearBtn').onclick=()=>{finals=[];interim=[];current=null;curLine=null;locked=false;lastRanked=[];lastConf=0;render()};
+// Typing searches live (short pause after each keystroke); Enter keeps the line and clears the box.
+let typeTimer=null;
+$('testIn').oninput=()=>{clearTimeout(typeTimer);typeTimer=setTimeout(()=>{typed=words($('testIn').value);evaluate()},250)};
+$('testForm').onsubmit=e=>{e.preventDefault();clearTimeout(typeTimer);typed=[];addFinal($('testIn').value);$('testIn').value='';evaluate()};
+$('clearBtn').onclick=()=>{finals=[];interim=[];typed=[];$('testIn').value='';current=null;curLine=null;locked=false;lastRanked=[];lastConf=0;render()};
 $('cands').onclick=e=>{const b=e.target.closest('.cand');if(!b)return;current=idx.songs[+b.dataset.id];locked=true;curLine=null;evaluate()};
 $('autoBtn').onclick=()=>{locked=false;evaluate()};
 $('lyricsBtn').onclick=()=>{$('sheet').classList.add('open');renderSheet()};
