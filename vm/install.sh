@@ -31,17 +31,24 @@ else
   LIBDIR=$(dirname "$PRO")
 fi
 if [ -z "$LIBDIR" ] || [ ! -d "$LIBDIR" ]; then
-  echo "Couldn't find the ProPresenter library. Open ProPresenter on this VM (Prayer Room workspace), then run this again."; exit 1
+  LIBDIR=""
+  echo "Didn't find the library's files (ProPresenter Cloud keeps them out of Terminal's reach)."
+  echo "That's OK: imports still go through ProPresenter's own library. The duplicate check is skipped for now."
+else
+  COUNT=$(ls "$LIBDIR" | grep -ci '\.pro$' || true)
+  echo "Library folder: $LIBDIR"
+  echo "Songs in it:    $COUNT"
+  if [ "$COUNT" -lt 100 ]; then echo "⚠️  That's fewer songs than expected for Prayer Room (about 416). Tell Claude before going further."; fi
 fi
-COUNT=$(ls "$LIBDIR" | grep -ci '\.pro$' || true)
-echo "Library folder: $LIBDIR"
-echo "Songs in it:    $COUNT"
-if [ "$COUNT" -lt 100 ]; then echo "⚠️  That's fewer songs than expected for Prayer Room (about 416). Tell Claude before going further."; fi
 
-say "4/6  Backing up the library first…"
-STAMP=$(date +%Y%m%d-%H%M)
-ditto -c -k --keepParent "$LIBDIR" "$DIR/backup-library-$STAMP.zip"
-echo "Backup: $DIR/backup-library-$STAMP.zip"
+say "4/6  Backup"
+if [ -n "$LIBDIR" ]; then
+  STAMP=$(date +%Y%m%d-%H%M)
+  ditto -c -k --keepParent "$LIBDIR" "$DIR/backup-library-$STAMP.zip"
+  echo "Backup: $DIR/backup-library-$STAMP.zip"
+else
+  echo "Skipped (no library folder). ProPresenter Cloud keeps its own backups of the workspace."
+fi
 
 printf '{"topic":"%s","libDir":"%s"}\n' "$TOPIC" "${LIBDIR//\"/\\\"}" > "$DIR/config.json"
 
