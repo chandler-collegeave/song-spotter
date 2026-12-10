@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Song Spotter VM setup</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#0f1113;color:#f3f0e9;font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:40px max(5vw,16px)}
+h1{font-size:34px;margin:0 0 6px}
+p{color:#9aa1a9;max-width:640px}
+ol{max-width:680px;padding-left:22px}li{margin:10px 0}
+pre{background:#181b1f;border:1px solid #2a2f35;border-radius:12px;padding:16px;font:15px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;max-width:760px}
+button{font:inherit;font-weight:700;background:#6cc0ff;color:#04121d;border:0;border-radius:10px;padding:12px 22px;min-height:44px;cursor:pointer}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+</style></head><body>
+<h1>Song Spotter: VM setup</h1>
+<p>Run this on the ProPresenter VM only.</p>
+<pre id="cmd">curl -fsSL https://chandler-collegeave.github.io/song-spotter/vm/install.sh | bash</pre>
+<button id="copy">Copy command</button> <span id="msg" style="color:#58d68d;margin-left:10px"></span>
+<ol>
+  <li>Click <b>Copy command</b>.</li>
+  <li>Open <b>Terminal</b> (Spotlight: press ⌘ Space, type Terminal, press Return).</li>
+  <li>Press <b>⌘V</b> to paste, then <b>Return</b>.</li>
+  <li>When it finishes, write down the <b>link code</b> it prints (starts with <code>ss-</code>).</li>
+</ol>
+<script>
+document.getElementById('copy').onclick=async()=>{
+  const t=document.getElementById('cmd').textContent;
+  try{await navigator.clipboard.writeText(t);document.getElementById('msg').textContent='Copied ✓'}
+  catch(_){const r=document.createRange();r.selectNodeContents(document.getElementById('cmd'));const s=getSelection();s.removeAllRanges();s.addRange(r);document.getElementById('msg').textContent='Selected. Press ⌘C'}
+};
+</script>
+</body></html>
