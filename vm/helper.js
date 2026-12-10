@@ -301,7 +301,7 @@ function choosePopup(win, pred, value) {
       var menu = pop.menus[0], names = menu.menuItems().map(function (it) { return attr(it, 'name') || attr(it, 'title'); });
       if (pred(names)) {
         var it = menu.menuItems.byName(value);
-        if (it.exists()) { it.click(); delay(0.3); return attr(pop, 'value') === value || true; }
+        if (it.exists()) { it.click(); delay(0.4); return { pop: pop, value: attr(pop, 'value') }; }
       }
       SE.keyCode(53); delay(0.2);                                  // close this menu, try the next popup
     } catch (e) { try { SE.keyCode(53); } catch (x) {} }
@@ -374,8 +374,16 @@ function formatAndImport(p, title) {
     return w;
   }, 8);
   if (win) {
-    choosePopup(win, isLibraryMenu, 'Prayer Room');
-    choosePopup(win, isPlaylistMenu, 'Prayer Room');
+    // The finished sheet must land in the Prayer Room library. If that can't be confirmed, cancel rather than guess.
+    var libSel = choosePopup(win, isLibraryMenu, 'Prayer Room');
+    if (!libSel || libSel.value !== 'Prayer Room') {
+      var cancel = null;
+      walkPruned(win, 6, 150).els.forEach(function (e) { if (!cancel && attr(e, 'role') === 'AXButton' && /^cancel$/i.test(attr(e, 'name') || attr(e, 'title'))) cancel = e; });
+      try { cancel ? cancel.click() : SE.keyCode(53); } catch (e) { SE.keyCode(53); }
+      return reply('error', 'Formatted “' + title + '” but couldn’t confirm the Prayer Room library in the Import window (it showed ' + (libSel ? '“' + libSel.value + '”' : 'no library choice') + '), so nothing was imported. The file is at ~/SongSpotterHelper/out/' + safe + '.pro.');
+    }
+    var plSel = choosePopup(win, isPlaylistMenu, 'Prayer Room');
+    log('final import: library=' + libSel.value + ' playlist=' + (plSel ? plSel.value : '?'));
     var btn = null;
     walkPruned(win, 6, 150).els.forEach(function (e) { if (!btn && attr(e, 'role') === 'AXButton' && /^(import|ok|continue)$/i.test(attr(e, 'name') || attr(e, 'title'))) btn = e; });
     try { btn ? btn.click() : SE.keyCode(36); } catch (e) { SE.keyCode(36); }
