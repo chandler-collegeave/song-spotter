@@ -135,10 +135,34 @@ function rowTexts(row) {
   if (!t.length) { var l = label(row).replace(/\s+/g, ' ').trim(); if (l) t.push(l); }
   return t;
 }
+// Walk up from the search field to the small search window around it.
+// Scanning ProPresenter's whole window (416 songs, slide previews) through accessibility can hang,
+// so everything below only looks inside this container.
+function parentOf(e) { try { return e.attributes.byName('AXParent').value(); } catch (x) { return null; } }
+function searchContainer(field) {
+  var c = field;
+  for (var i = 0; i < 10; i++) {
+    var par = parentOf(c); if (!par) break; c = par;
+    var role = attr(c, 'role'), r = rect(c);
+    if (role === 'AXPopover' || role === 'AXSheet') return c;
+    if (r && r.h >= 250 && r.w <= 900) return c;      // the search panel (holds the result rows)
+    if (role === 'AXWindow') return c;                 // fallback (slower)
+  }
+  return c;
+}
+function walk(root, maxDepth, cap) {      // depth-limited, capped tree walk (safe on big windows)
+  var out = [], stack = [[root, 0]];
+  while (stack.length && out.length < cap) {
+    var it = stack.pop(), kids = [];
+    try { kids = it[0].uiElements(); } catch (e) {}
+    for (var i = kids.length - 1; i >= 0; i--) { out.push(kids[i]); if (it[1] + 1 < maxDepth) stack.push([kids[i], it[1] + 1]); }
+  }
+  return out;
+}
 function panel(p, field) {
   var fr = rect(field); if (!fr) return null;
   var src = [], rows = [];
-  elementsOf(p).forEach(function (e) {
+  walk(searchContainer(field), 8, 600).forEach(function (e) {
     var r = rect(e), role = attr(e, 'role'); if (!r) return;
     if (/Button|RadioButton|CheckBox/.test(role) && r.y > fr.y + fr.h - 4 && r.y < fr.y + fr.h + 70 && r.x >= fr.x - 50 && r.x + r.w <= fr.x + fr.w + 80) src.push({ e: e, r: r });
     if (role === 'AXRow' && r.y > fr.y + fr.h && r.x >= fr.x - 80 && r.x <= fr.x + fr.w + 80) rows.push({ e: e, r: r });
@@ -169,12 +193,16 @@ function importSong(title) {
   SE.keyCode(53); delay(0.3);                                       // close anything half-open
   SE.keystroke('f', { using: 'command down' });                     // QuickSearch
   var field = waitFor(function () { var f = focusedEl(p); return f && attr(f, 'role') === 'AXTextField' ? f : null; }, 4);
-  if (!field) { inspect('search'); return reply('calibrate', 'Couldn’t open ProPresenter’s search on the VM. Add “' + title + '” by hand.'); }
+  if (!field) { inspect('search'); SE.keyCode(53); return reply('calibrate', 'Couldn’t open ProPresenter’s search on the VM. Add “' + title + '” by hand.'); }
+
+  // "Artist – Title" from a web result: search with the title part
+  var dash = title.match(/^(.+?)\s+[–—-]\s+(.+)$/);
+  if (dash) title = dash[2].trim();
 
   // 1) Library first: an exact title match means it's already in Prayer Room
   reply('working', 'Looking for “' + title + '” in the Prayer Room library…');
   var lib = searchIn(p, field, 0, title, 3);
-  if (lib.error) { SE.keyCode(53); inspect('search'); return reply('calibrate', 'Couldn’t find the search sources on the VM. Add “' + title + '” by hand; the helper saved a UI map.'); }
+  if (lib.error) { inspect('search', field); SE.keyCode(53); return reply('calibrate', 'Couldn’t find the search sources on the VM. Add “' + title + '” by hand; the helper saved a UI map.'); }
   var want = norm(title), hit = null;
   lib.rows.forEach(function (r) { var t = rowTexts(r); if (!hit && t.length && norm(t[0]) === want) hit = { row: r, name: t[0] }; });
   if (hit) {
@@ -190,7 +218,7 @@ function importSong(title) {
   reply('working', 'Not in the library. Searching SongSelect for “' + title + '”…');
   var ss = searchIn(p, field, 1, title, 12);
   if (ss.placeholder && !/songselect/i.test(ss.placeholder)) {
-    SE.keyCode(53); inspect('search');
+    inspect('search', field); SE.keyCode(53);
     return reply('calibrate', 'Couldn’t switch the VM’s search to SongSelect (it shows “' + ss.placeholder + '”). Import “' + title + '” by hand.');
   }
   if (!ss.rows.length) { SE.keyCode(53); return reply('notfound', 'SongSelect found nothing for “' + title + '”. Check the title and try again.'); }
@@ -217,9 +245,11 @@ function importSong(title) {
 }
 
 // ---------- UI map for calibration ----------
-function inspect(tag) {
-  var p = proc(), lines = [];
-  elementsOf(p).forEach(function (e) {
+function inspect(tag, near) {
+  var p = proc(), lines = [], root = near ? searchContainer(near) : null, els = [];
+  if (root) els = walk(root, 8, 600);
+  else { try { p.windows().forEach(function (w) { els = els.concat(walk(w, 6, 800)); }); } catch (e) {} }
+  els.forEach(function (e) {
     var r = attr(e, 'role'); if (!r) return;
     var pos = ''; try { var a = e.position(), s = e.size(); pos = ' @' + a.join(',') + ' ' + s.join('x'); } catch (x) {}
     lines.push(r + ' | ' + label(e).replace(/\s+/g, ' ').trim().slice(0, 80) + pos);

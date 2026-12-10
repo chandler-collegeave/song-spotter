@@ -62,7 +62,8 @@ fi
 printf '{"topic":"%s","libDir":"%s"}\n' "$TOPIC" "${LIBDIR//\"/\\\"}" > "$DIR/config.json"
 
 say "5/6  Building and starting the helper app…"
-osascript -e 'tell application "SongSpotterHelper" to quit' >/dev/null 2>&1 || true
+( osascript -e 'tell application "SongSpotterHelper" to quit' >/dev/null 2>&1 & ) ; sleep 2
+pkill -f "SongSpotterHelper.app/Contents/MacOS" >/dev/null 2>&1 || true   # force-quit if it was stuck
 [ -f "$DIR/listener.pid" ] && kill "$(cat "$DIR/listener.pid")" 2>/dev/null || true
 rm -rf "$APP"
 osacompile -l JavaScript -s -o "$APP" "$DIR/helper.js"
