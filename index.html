@@ -67,6 +67,7 @@ code{background:#22262b;padding:1px 5px;border-radius:5px}
   <div class="pp" id="pp">
     <button class="primary" id="ppNext">Copy next</button>
     <span id="ppParts" class="pp"></span>
+    <button id="proDl" title="Download this song as a ProPresenter file in the Prayer Room layout">Download for ProPresenter</button>
     <span class="hint" id="ppInfo"></span>
   </div>
   <p class="hint">ProPresenter: press <code>C</code> to copy the next part, then paste into that box (⌘A, ⌘V). <code>T</code> copies the title, <code>1</code>–<code>9</code> copy a column.</p>
@@ -236,6 +237,7 @@ body.gsc-overflow-hidden{overflow:auto!important}
   <div class="row"><span class="grow" id="addInfo"></span><button class="primary" id="addGo">Add to library and show it</button></div>
 </div></div>
 
+<script src="pro-stencil.js"></script>
 <script id="core">
 // ---------- Matching core (no DOM) ----------
 const STOP=new Set('the a an and to of you i my me is it in so we your our be for on that this with all are was how what oh ah yeah im its as at by do from can will just us he his him they there'.split(' '));
@@ -636,6 +638,23 @@ async function ppCopy(i){
   if(await copyText(ppParts[i].text)){ppDone.add(i);ppStep=i+1}else hint('Copy was blocked by the browser. Open the page from localhost (see notes).',true);
   ppRender();
 }
+// ---------- Download for ProPresenter (.pro in the Prayer Room layout, built in this browser) ----------
+function proFileFor(song){
+  const L=layoutSong(song);
+  const pages=L.slides.map(sl=>({left:colText(sl[0]||[]),middle:colText(sl[1]||[]),right:colText(sl[2]||[])}));
+  return window.ProStencil.buildPrayerRoom({title:song.title,pages});
+}
+$('proDl').onclick=()=>{
+  if(!current){hint('Pick a song first.',true);return}
+  if(!window.ProStencil){hint('ProPresenter file builder didn\'t load. Reload the page.',true);return}
+  try{
+    const bytes=proFileFor(current),n=layoutSong(current).slides.length;
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+    a.download=current.title.replace(/[\\/:*?"<>|]/g,'').trim()+'.pro';document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
+    hint(`Downloaded “${current.title}.pro” (${n} slide${n>1?'s':''}). In ProPresenter: File → Import → Import File, choose the Prayer Room library.`);
+  }catch(e){hint('Couldn\'t build the ProPresenter file: '+e.message,true)}
+};
 $('ppNext').onclick=()=>{ppSync();if(ppStep>=ppParts.length){ppStep=0;ppDone=new Set()}ppCopy(ppStep)};
 $('ppParts').onclick=e=>{const b=e.target.closest('[data-part]');if(b)ppCopy(+b.dataset.part)};
 document.addEventListener('keydown',e=>{
@@ -753,7 +772,7 @@ $('libSave').onclick=()=>{libText=$('libText').value;layoutCache=new Map();idx=b
   try{localStorage.setItem(KEY,libText)}catch(_){};countText();$('libSave').textContent='Saved ✓';setTimeout(()=>$('libSave').textContent='Save library',1500);evaluate()};
 $('libCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('libText').value);$('libCopy').textContent='Copied ✓'}catch(_){$('libText').select();$('libCopy').textContent='Press ⌘C'}setTimeout(()=>$('libCopy').textContent='Copy all',1500)};
 render();
-window.SS={layoutSong,colH,show:(i,sl)=>{current=idx.songs[i];if(sl!=null){sheetSlide=sl;manualUntil=Date.now()+1e7}render();renderSheet()},cur:()=>current};
+window.SS={proFileFor,layoutSong,colH,show:(i,sl)=>{current=idx.songs[i];if(sl!=null){sheetSlide=sl;manualUntil=Date.now()+1e7}render();renderSheet()},cur:()=>current};
 }
 </script>
 </body></html>
