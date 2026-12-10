@@ -517,7 +517,9 @@ $('vmTest').onclick=async()=>{$('vmTestOut').textContent='Testing…';$('vmTestO
   if(!await vmSend({cmd:'ping'}))return;
   setTimeout(()=>{if(vmLastAt<t0){$('vmTestOut').textContent='No answer from the VM in 10 s. Is the VM running with SongSpotterHelper open?';$('vmTestOut').className='hint warn'}},10000)};
 $('vmGo').onclick=async()=>{const t=$('vmTitle').value.trim();if(!t){vmSay('Type the song title first.','bad');return}
-  if(await vmSend({cmd:'import',title:t}))vmSay('Sent “'+t+'” to the VM…','busy')};
+  // hint: the web result's full title (usually names the artist); heard: the last ~40 words sung, for the lyric check on the VM
+  const heard=finals.slice(-40).map(x=>x.w).concat(interim,typed).join(' ');
+  if(await vmSend({cmd:'import',title:t,hint:vmHint,heard}))vmSay('Sent “'+t+'” to the VM…','busy')};
 $('vmTitle').addEventListener('keydown',e=>{if(e.key==='Enter')$('vmGo').click()});
 // Pre-fill the title from the top web result (operator can edit before sending)
 function cleanResultTitle(t){
@@ -526,8 +528,9 @@ function cleanResultTitle(t){
   m=t.match(/^.+?\s+[–-]\s+(.+?)(\s+Lyrics)?$/i);if(m)return m[1].trim();   // "Artist – Title Lyrics"
   return t.replace(/\s+(Lyrics|Chords).*$/i,'').trim();
 }
+let vmHint='';
 new MutationObserver(()=>{const a=document.querySelector('#gres a.gs-title');if(!a)return;
-  const t=cleanResultTitle(a.textContent||'');if(t&&document.activeElement!==$('vmTitle'))$('vmTitle').value=t}).observe($('gres'),{childList:true,subtree:true});
+  const t=cleanResultTitle(a.textContent||'');if(t&&document.activeElement!==$('vmTitle')){$('vmTitle').value=t;vmHint=a.textContent||''}}).observe($('gres'),{childList:true,subtree:true});
 vmConnect();
 if(cx)loadGoogle();else $('autoHint').textContent='Off. To turn it on, open Library and paste your Google search engine ID at the bottom.';
 function render(){

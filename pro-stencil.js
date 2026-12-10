@@ -283,7 +283,9 @@
   function formatBundle(bundleBytes, title) {
     var r = readBundle(bundleBytes), secs = readSections(r.pro);
     if (!secs.length) throw new Error('no lyrics found in the exported song');
-    return { bytes: buildPrayerRoom({ title: title || r.name, pages: layoutPages(secs) }), sections: secs.length, pages: layoutPages(secs).length, name: r.name };
+    return { bytes: buildPrayerRoom({ title: title || r.name, pages: layoutPages(secs) }), sections: secs.length, pages: layoutPages(secs).length, name: r.name,
+      text: secs.map(function (x) { return x.lines.join(' '); }).join(' '),      // lyrics, for checking it's the song that was sung
+      meta: bytesToStr(r.pro).replace(/[^\x20-\x7e]+/g, ' ') };                  // printable strings (title, CCLI author…), for the artist check
   }
   function bytesToB64(b) {
     var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', s = '';

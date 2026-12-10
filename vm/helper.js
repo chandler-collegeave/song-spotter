@@ -93,7 +93,7 @@ function helperQuit() {
 function handle(c) {
   if (!c || !c.cmd) return;
   if (c.cmd === 'ping') return reply('pong', 'VM helper is connected', { library: CFG.libDir ? 'found' : 'not found' });
-  if (c.cmd === 'import') return importSong(String(c.title || '').trim());
+  if (c.cmd === 'import') return importSong(String(c.title || '').trim(), String(c.hint || ''), String(c.heard || ''));
   if (c.cmd === 'inspect') return inspect();
 }
 
@@ -101,6 +101,48 @@ function handle(c) {
 function norm(s) {
   return String(s).toLowerCase().replace(/\.pro$/, '').replace(/-\d+$/, '')
     .replace(/\(.*?\)/g, ' ').replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+// ---- Picking the right song when titles overlap ("Doxology (All Praise)" vs "Doxology (Old 100th)") ----
+function normFull(s) {   // keeps the words in brackets
+  return String(s).toLowerCase().replace(/\.pro(bundle)?$/, '').replace(/-\d+$/, '')
+    .replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function parenOf(s) { var m = String(s).match(/[(\[]([^)\]]*)[)\]]/); return m ? norm(m[1]) : ''; }
+var NOISE = /^(lyrics?|chords?|songselect|ccli|praisecharts|youtube|official|video|live|acoustic|audio|music|worship|feat|ft|and|the|by|with|of|a|song|sheet|pdf|tabs?|multitracks?|com|www|genius|spotify|apple)$/;
+function hintWords(hint, title) {   // likely artist words: the hint minus the title's own words and site noise
+  var tw = {}; normFull(title).split(' ').forEach(function (w) { tw[w] = 1; });
+  return normFull(hint).split(' ').filter(function (w) { return w.length > 2 && !tw[w] && !NOISE.test(w); });
+}
+// Score a result row (its texts: title, then artist/author/etc.) against the request.
+// < 0: definitely a different song. 10: exact title. 5: same title without the bracket part. +3 artist found in the hint.
+function rowScore(texts, req) {
+  if (!texts.length) return -1;
+  var name = texts[0], score;
+  if (normFull(name) === normFull(req.title)) score = 10;
+  else if (norm(name) === norm(req.title)) {
+    var a = parenOf(name), b = parenOf(req.title);
+    if (a && b && a !== b) return -1;                  // Doxology (Old 100th) is not Doxology (All Praise)
+    score = (b && !a) ? 2 : 5;                         // asked for "(All Praise)" but this one has no brackets: too weak to pick
+  } else return -1;
+  var rest = normFull(texts.slice(1).join(' '));
+  if (rest && req.artist.length) {
+    var hits = req.artist.filter(function (w) { return (' ' + rest + ' ').indexOf(' ' + w + ' ') >= 0; }).length;
+    score += hits ? 3 : -2;
+  }
+  return score;
+}
+function bestRow(rowsTexts, req) {    // index of the clear winner, or -1 (none) / -2 (can't tell them apart)
+  var best = -1, bestS = -99, tie = false;
+  rowsTexts.forEach(function (t, i) { var sc = rowScore(t, req); if (sc > bestS) { bestS = sc; best = i; tie = false; } else if (sc === bestS && sc >= 0) tie = true; });
+  if (bestS < 5) return -1;
+  if (tie && bestS < 10) return -2;
+  return best;
+}
+function lyricOverlap(heard, songText) {   // share of the distinct sung words that are in the song
+  var song = {}; normFull(songText).split(' ').forEach(function (w) { song[w] = 1; });
+  var ws = {}; normFull(heard).split(' ').forEach(function (w) { if (w.length > 2) ws[w] = 1; });
+  var k = Object.keys(ws); if (k.length < 8) return null;    // too little to judge
+  return k.filter(function (w) { return song[w]; }).length / k.length;
 }
 function findInLibrary(title) {
   if (!CFG.libDir) return null;
@@ -209,18 +251,18 @@ function typeIn(field, srcs, srcIndex, title) {
   SE.keystroke('a', { using: 'command down' }); SE.keyCode(51); delay(0.15);  // clear the field
   SE.keystroke(title);
 }
-function searchIn(p, field, srcIndex, title, waitSecs, srcs) {
+function searchIn(p, field, srcIndex, title, waitSecs, srcs, nRows) {
   var cont = searchContainer(field);
   srcs = srcs || sourceButtons(field, cont);
   if (srcs.length < 2) return { error: 'sources' };
   typeIn(field, srcs, srcIndex, title);
   delay(0.8);                                                                // let the list narrow first
-  var rows = waitFor(function () { var r = firstRows(cont, 3); return r.length ? r : null; }, waitSecs);
+  var rows = waitFor(function () { var r = firstRows(cont, nRows || 3); return r.length ? r : null; }, waitSecs);
   return { rows: rows || [], placeholder: placeholder(field), srcs: srcs, cont: cont };
 }
 function importWindow(p) { try { var w = p.windows.byName('Import'); return w.exists() ? w : null; } catch (e) { return null; } }
 
-function importSong(title) {
+function importSong(title, hint, heard) {
   if (!title) return reply('error', 'No song title was sent.');
   var PP = Application('ProPresenter');
   if (!proc().exists()) return reply('error', 'ProPresenter isn’t running on the VM.');
@@ -233,21 +275,34 @@ function importSong(title) {
 
   // "Artist – Title" from a web result: search with the title part
   var dash = title.match(/^(.+?)\s+[–—-]\s+(.+)$/);
-  if (dash) title = dash[2].trim();
+  if (dash) { hint = dash[1] + ' ' + hint; title = dash[2].trim(); }
+  var req = { title: title, artist: hintWords(hint, title), heard: heard };
+  log('request: ' + title + ' | artist hints: ' + req.artist.join(' ') + ' | heard words: ' + normFull(heard).split(' ').length);
 
   // 1) Library first: an exact title match means it's already in Prayer Room
   reply('working', 'Looking for “' + title + '” in the Prayer Room library…');
-  var lib = searchIn(p, field, 0, title, 3);
+  var baseTitle = title.replace(/\s*[(\[][^)\]]*[)\]]/g, '').trim() || title;
+  var lib = searchIn(p, field, 0, baseTitle, 3, null, 6);
   if (lib.error) { inspect('search', field); SE.keyCode(53); return reply('calibrate', 'Couldn’t find the search sources on the VM. Add “' + title + '” by hand; the helper saved a UI map.'); }
-  var want = norm(title), hit = null;
-  lib.rows.forEach(function (r) { var t = rowTexts(r); if (!hit && t.length && norm(t[0]) === want) hit = { row: r, name: t[0] }; });
-  if (hit) {
-    try { clickCenter(hit.row); } catch (e) {}
-    delay(0.4);
-    SE.keyCode(36, { using: 'command down' });                     // ⌘↵ = Add to Playlist
-    delay(1);
+  var libTexts = lib.rows.map(rowTexts);
+  log('library rows: ' + libTexts.map(function (t) { return '[' + t.join(' · ') + ']'; }).join(' '));
+  var k = bestRow(libTexts, req);
+  if (k === -2) {
     SE.keyCode(53);
-    return reply('added', '“' + hit.name + '” was already in the library. Added it to the playlist under From VM.', { title: hit.name });
+    var names = libTexts.filter(function (t) { return rowScore(t, req) >= 0; }).map(function (t) { return t[0]; });
+    return reply('error', 'More than one song in Prayer Room matches “' + title + '”: ' + names.join(', ') + '. Send the full title (e.g. with the part in brackets).');
+  }
+  if (k >= 0) {
+    // Select with the arrow keys (same as a person would; clicking a row can move focus away from QuickSearch)
+    try { clickCenter(field); } catch (e) {}
+    delay(0.2);
+    for (var d = 0; d <= k; d++) { SE.keyCode(125); delay(0.15); }  // ↓ to row k
+    delay(0.3);
+    SE.keyCode(36, { using: 'command down' });                     // ⌘↵ = Add to Playlist
+    delay(1.2);
+    log('library: added row ' + k + ' “' + libTexts[k][0] + '”');
+    SE.keyCode(53);
+    return reply('added', '“' + libTexts[k][0] + '” was already in Prayer Room. Added it to the playlist.', { title: libTexts[k][0] });
   }
 
   // 2) Not in the library: import from SongSelect.
@@ -260,8 +315,25 @@ function importSong(title) {
     return reply('calibrate', 'Couldn’t switch the VM’s search to SongSelect (it shows “' + ph + '”). Import “' + title + '” by hand.');
   }
   delay(3);                                                      // SongSelect results come from the internet
-  var picked = '';
-  SE.keyCode(125); delay(0.3);                                   // ↓ selects the top result
+  var picked = '', pickIdx = 0;
+  var ssRows = waitFor(function () { var r = firstRows(lib.cont, 6); return r.length ? r : null; }, 4) || [];
+  var ssTexts = ssRows.map(rowTexts);
+  log('songselect rows: ' + ssTexts.map(function (t) { return '[' + t.join(' · ') + ']'; }).join(' '));
+  if (ssTexts.length && ssTexts.some(function (t) { return t.length; })) {
+    pickIdx = bestRow(ssTexts, req);
+    if (pickIdx === -1) {
+      SE.keyCode(53);
+      return reply('notfound', 'SongSelect has no exact match for “' + title + '”. Top results: ' + ssTexts.slice(0, 3).map(function (t) { return t.join(' – '); }).join('; ') + '. Check the title and try again.');
+    }
+    if (pickIdx === -2) {                                        // same title, can't tell which: prefer one whose artist is in the hint, else the first
+      pickIdx = 0; for (var j = 0; j < ssTexts.length; j++) if (rowScore(ssTexts[j], req) >= 8) { pickIdx = j; break; }
+    }
+    picked = ssTexts[pickIdx].join(' – ');
+  }
+  try { clickCenter(field); } catch (e) {}
+  delay(0.2);
+  for (var d2 = 0; d2 <= pickIdx; d2++) { SE.keyCode(125); delay(0.15); }  // ↓ to the chosen result
+  delay(0.2);
   SE.keyCode(36);                                                // Return = Import
   var dlg = waitFor(function () { return importWindow(p); }, 5);
   if (!dlg) {
@@ -285,7 +357,7 @@ function importSong(title) {
   try { dlg.buttons.byName('Import').click(); } catch (e) { SE.keyCode(36); }
   delay(2.5);
   reply('working', 'Imported from SongSelect. Formatting “' + title + '” for Prayer Room…');
-  formatAndImport(p, title);
+  formatAndImport(p, title, req);
 }
 
 // ---------- Import window popups (Library / Playlist) ----------
@@ -362,7 +434,7 @@ function loadStencil() {
   try { (0, eval)(readText(DIR + '/pro-stencil.js')); } catch (e) { log('stencil load error ' + e); }
   return typeof ProStencil !== 'undefined';
 }
-function formatAndImport(p, title) {
+function formatAndImport(p, title, req) {
   if (!loadStencil()) return reply('error', 'Imported, but the formatter didn’t load. The raw song is in the VM Imports library; format it by hand.');
   var ex = exportCurrentAsBundle(p);
   if (ex.error) return reply('error', 'Imported to the VM Imports library, but formatting failed: ' + ex.error);
@@ -371,6 +443,18 @@ function formatAndImport(p, title) {
     var b64 = sh('base64 -i ' + q(ex.file)).replace(/\s+/g, '');
     res = ProStencil.formatBundle(ProStencil.b64ToBytes(b64), title);
   } catch (e) { return reply('error', 'Imported to the VM Imports library, but couldn’t read the song to format it (' + e.message + ').'); }
+  // Make sure SongSelect gave us the song that was asked for before it goes anywhere near Prayer Room.
+  var got = res.name || '', why = '';
+  if (got && rowScore([got], { title: title, artist: [] }) < 0) why = 'SongSelect gave “' + got + '”, not “' + title + '”';
+  if (!why && req && req.artist.length) {
+    var meta = ' ' + normFull(res.meta) + ' ';
+    var aHits = req.artist.filter(function (w) { return meta.indexOf(' ' + w + ' ') >= 0; }).length;
+    log('artist check: ' + aHits + '/' + req.artist.length + ' hint words in the song info');
+  }
+  var ov = req ? lyricOverlap(req.heard, res.text) : null;
+  if (ov !== null) log('lyric check: ' + Math.round(ov * 100) + '% of sung words are in “' + got + '”');
+  if (!why && ov !== null && ov < 0.3) why = 'its lyrics don’t match what was sung (' + Math.round(ov * 100) + '% of words)';
+  if (why) { sh('rm -f ' + q(ex.file)); return reply('error', 'Stopped: ' + why + '. Nothing was added to Prayer Room (the raw copy is only in VM Imports).'); }
   var outDir = DIR + '/out'; sh('mkdir -p ' + q(outDir));
   var safe = title.replace(/[\/:*?"<>|\\]/g, '').trim() || 'Song';
   var outFile = outDir + '/' + safe + '.pro';
