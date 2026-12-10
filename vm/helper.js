@@ -124,38 +124,77 @@ function clickCenter(e) {
   var p = e.position(), s = e.size();
   SE.click({ at: [p[0] + s[0] / 2, p[1] + s[1] / 2] });
 }
-function firstResultRow(p) {
-  // the search results list: first AXRow (or a cell) under a table/outline
-  return findEl(p, function (e) { return attr(e, 'role') === 'AXRow'; });
+// ---- QuickSearch window (⌘F): search field, source buttons under it, result rows below ----
+// Sources, left to right: [0] Library, [1] SongSelect by CCLI, [2] third source.
+function rect(e) { try { var a = e.position(), s = e.size(); return { x: a[0], y: a[1], w: s[0], h: s[1] }; } catch (x) { return null; } }
+function focusedEl(p) { try { return p.attributes.byName('AXFocusedUIElement').value(); } catch (e) { return null; } }
+function placeholder(e) { try { return String(e.attributes.byName('AXPlaceholderValue').value() || ''); } catch (x) { return ''; } }
+function rowTexts(row) {
+  var t = [];
+  try { row.entireContents().forEach(function (e) { if (attr(e, 'role') === 'AXStaticText') { var v = attr(e, 'value') || attr(e, 'name'); if (v) t.push(v); } }); } catch (e) {}
+  if (!t.length) { var l = label(row).replace(/\s+/g, ' ').trim(); if (l) t.push(l); }
+  return t;
+}
+function panel(p, field) {
+  var fr = rect(field); if (!fr) return null;
+  var src = [], rows = [];
+  elementsOf(p).forEach(function (e) {
+    var r = rect(e), role = attr(e, 'role'); if (!r) return;
+    if (/Button|RadioButton|CheckBox/.test(role) && r.y > fr.y + fr.h - 4 && r.y < fr.y + fr.h + 70 && r.x >= fr.x - 50 && r.x + r.w <= fr.x + fr.w + 80) src.push({ e: e, r: r });
+    if (role === 'AXRow' && r.y > fr.y + fr.h && r.x >= fr.x - 80 && r.x <= fr.x + fr.w + 80) rows.push({ e: e, r: r });
+  });
+  src.sort(function (a, b) { return a.r.x - b.r.x; });
+  rows.sort(function (a, b) { return a.r.y - b.r.y; });
+  return { sources: src.map(function (s) { return s.e; }), rows: rows.map(function (s) { return s.e; }) };
+}
+function searchIn(p, field, srcIndex, title, waitSecs) {
+  var pn = panel(p, field);
+  if (!pn || pn.sources.length < 2) return { error: 'sources' };
+  var b = pn.sources[srcIndex];
+  try { b.click(); } catch (e) { try { clickCenter(b); } catch (e2) {} }
+  delay(0.8);
+  try { clickCenter(field); } catch (e) {}
+  SE.keystroke('a', { using: 'command down' }); SE.keyCode(51); delay(0.2);   // clear the field
+  SE.keystroke(title);
+  var rows = waitFor(function () { var x = panel(p, field); return x && x.rows.length ? x.rows : null; }, waitSecs);
+  return { rows: rows || [], placeholder: placeholder(field) };
 }
 
 function importSong(title) {
   if (!title) return reply('error', 'No song title was sent.');
-  var have = findInLibrary(title);
-  if (have) return reply('exists', '“' + have + '” is already in the Prayer Room library. Drag it into the playlist from there.', { title: have });
-
-  reply('working', 'Searching SongSelect for “' + title + '”…');
   var PP = Application('ProPresenter');
   if (!proc().exists()) return reply('error', 'ProPresenter isn’t running on the VM.');
   PP.activate(); delay(1);
   var p = proc();
-  SE.keystroke('f', { using: 'command down' });                  // QuickSearch
-  delay(1.2);
+  SE.keyCode(53); delay(0.3);                                       // close anything half-open
+  SE.keystroke('f', { using: 'command down' });                     // QuickSearch
+  var field = waitFor(function () { var f = focusedEl(p); return f && attr(f, 'role') === 'AXTextField' ? f : null; }, 4);
+  if (!field) { inspect('search'); return reply('calibrate', 'Couldn’t open ProPresenter’s search on the VM. Add “' + title + '” by hand.'); }
 
-  // Switch the search source to SongSelect
-  var src = findEl(p, function (e) { return /songselect/i.test(label(e)) && /Button|Radio|CheckBox/i.test(attr(e, 'role')); });
-  if (src) { try { src.click(); } catch (e) { try { clickCenter(src); } catch (e2) {} } delay(0.8); }
-
-  SE.keystroke('a', { using: 'command down' }); SE.keyCode(51); delay(0.2);   // clear the search field
-  SE.keystroke(title);
-
-  var row = waitFor(function () { return firstResultRow(p); }, 12);
-  if (!row) {
+  // 1) Library first: an exact title match means it's already in Prayer Room
+  reply('working', 'Looking for “' + title + '” in the Prayer Room library…');
+  var lib = searchIn(p, field, 0, title, 3);
+  if (lib.error) { SE.keyCode(53); inspect('search'); return reply('calibrate', 'Couldn’t find the search sources on the VM. Add “' + title + '” by hand; the helper saved a UI map.'); }
+  var want = norm(title), hit = null;
+  lib.rows.forEach(function (r) { var t = rowTexts(r); if (!hit && t.length && norm(t[0]) === want) hit = { row: r, name: t[0] }; });
+  if (hit) {
+    try { clickCenter(hit.row); } catch (e) {}
+    delay(0.4);
+    SE.keyCode(36, { using: 'command down' });                     // ⌘↵ = Add to Playlist
+    delay(1);
     SE.keyCode(53);
-    inspect('search');
-    return reply('calibrate', 'Couldn’t read the SongSelect results for “' + title + '”. Import it by hand; the helper saved a UI map so it can be fixed.');
+    return reply('added', '“' + hit.name + '” was already in the library. Added it to the playlist under From VM.', { title: hit.name });
   }
-  var picked = label(row).replace(/\s+/g, ' ').trim();
+
+  // 2) Not in the library: import from SongSelect
+  reply('working', 'Not in the library. Searching SongSelect for “' + title + '”…');
+  var ss = searchIn(p, field, 1, title, 12);
+  if (ss.placeholder && !/songselect/i.test(ss.placeholder)) {
+    SE.keyCode(53); inspect('search');
+    return reply('calibrate', 'Couldn’t switch the VM’s search to SongSelect (it shows “' + ss.placeholder + '”). Import “' + title + '” by hand.');
+  }
+  if (!ss.rows.length) { SE.keyCode(53); return reply('notfound', 'SongSelect found nothing for “' + title + '”. Check the title and try again.'); }
+  var row = ss.rows[0], picked = rowTexts(row).join(' – ');
   try { row.selected = true; } catch (e) {}
   try { clickCenter(row); } catch (e) {}
   delay(0.6);

@@ -497,7 +497,7 @@ function vmConnect(){
     vmES=new EventSource('https://ntfy.sh/'+encodeURIComponent(vmTopic)+'-status/sse');
     vmES.onmessage=e=>{let m;try{m=JSON.parse(JSON.parse(e.data).message)}catch(_){return}
       vmLastAt=Date.now();
-      const cls={imported:'ok',pong:'ok',online:'ok',exists:'ok',working:'busy',inspected:'busy'}[m.state]||'bad';
+      const cls={imported:'ok',added:'ok',pong:'ok',online:'ok',exists:'ok',working:'busy',inspected:'busy'}[m.state]||'bad';
       vmSay('VM: '+m.text,cls);
       if(m.state==='pong'){$('vmTestOut').textContent='✓ Connected. Library on the VM: '+(m.library||'?')+'.';$('vmTestOut').className='hint'}
     };
