@@ -276,12 +276,12 @@ function importSong(title) {
   if (!dlg) { SE.keyCode(53); return reply('error', 'The Import window didn’t open. Import “' + title + '” by hand.'); }
 
   // Raw SongSelect copy goes to the "VM Imports" library (emptied weekly), never Default or Prayer Room.
-  var lib1 = choosePopup(dlg, isLibraryMenu, /^vm\s*imports?$/i);
+  var lib1 = choosePopup(dlg, isLibraryMenu, 'VM Imports', 'library');
   if (!lib1 || lib1.missing || !/^vm\s*imports?$/i.test(String(lib1.value || '').trim())) {
     try { dlg.buttons.byName('Cancel').click(); } catch (e) { SE.keyCode(53); }
     return reply('error', 'Couldn’t pick the “VM Imports” library in the Import window' + (lib1 && lib1.items ? ' (it lists: ' + lib1.items.filter(Boolean).join(', ') + ')' : '') + '. Cancelled; nothing was imported.');
   }
-  var pl1 = choosePopup(dlg, isPlaylistMenu, 'No Playlist');
+  var pl1 = choosePopup(dlg, isPlaylistMenu, 'No Playlist', 'playlist');
   try { dlg.buttons.byName('Import').click(); } catch (e) { SE.keyCode(36); }
   delay(2.5);
   reply('working', 'Imported from SongSelect. Formatting “' + title + '” for Prayer Room…');
@@ -291,24 +291,34 @@ function importSong(title) {
 // ---------- Import window popups (Library / Playlist) ----------
 function isLibraryMenu(items) { return items.indexOf('Prayer Room') >= 0 && items.indexOf('Default') >= 0 && items.indexOf('No Playlist') < 0; }
 function isPlaylistMenu(items) { return items.indexOf('No Playlist') >= 0; }
-function choosePopup(win, pred, value) {
-  var pops = walkPruned(win, 6, 200).els.filter(function (e) { return attr(e, 'role') === 'AXPopUpButton'; });
-  for (var i = 0; i < pops.length; i++) {
-    var pop = pops[i];
-    try {
-      pop.click(); delay(0.4);
-      var menu = pop.menus[0], names = menu.menuItems().map(function (it) { return attr(it, 'name') || attr(it, 'title'); });
-      if (pred(names)) {
-        var want = value instanceof RegExp ? value : new RegExp('^' + value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
-        var idx = -1; names.forEach(function (n, k) { if (idx < 0 && want.test(String(n || '').trim())) idx = k; });
-        if (idx >= 0) { menu.menuItems()[idx].click(); delay(0.4); return { pop: pop, value: attr(pop, 'value') }; }
-        SE.keyCode(53); delay(0.2);
-        return { pop: pop, value: attr(pop, 'value'), missing: true, items: names };
-      }
-      SE.keyCode(53); delay(0.2);                                  // close this menu, try the next popup
-    } catch (e) { try { SE.keyCode(53); } catch (x) {} }
-  }
-  return false;
+function popupsOf(win) {
+  var pops = [];
+  try { win.entireContents().forEach(function (e) { if (attr(e, 'role') === 'AXPopUpButton') pops.push(e); }); } catch (e) {}
+  if (!pops.length) pops = walk(win, 10, 400).filter(function (e) { return attr(e, 'role') === 'AXPopUpButton'; });
+  pops.sort(function (x, y) { var a = rect(x), b = rect(y); return (a ? a.y : 0) - (b ? b.y : 0); });
+  return pops;
+}
+function openMenuItems(pop) {
+  var items = [];
+  try { items = pop.menus[0].menuItems(); } catch (e) {}
+  if (!items.length) try { pop.uiElements().forEach(function (m) { if (attr(m, 'role') === 'AXMenu') items = m.menuItems(); }); } catch (e) {}
+  return items;
+}
+// which: 'library' | 'playlist'. The Import window's popups top→bottom: Slides delimited by, Size, Library, Playlist.
+// Only the target popup is opened. If its menu can't be read, Escape closes it (or cancels the window): a safe failure.
+function choosePopup(win, pred, value, which) {
+  var want = new RegExp('^' + value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
+  var pops = popupsOf(win);
+  log('import window popups: ' + pops.map(function (p) { return attr(p, 'value'); }).join(' | '));
+  if (pops.length < 2) return false;
+  var pop = pops[pops.length - (which === 'library' ? 2 : 1)], items = [], names = [];
+  try { pop.click(); delay(0.7); items = openMenuItems(pop); names = items.map(function (it) { return attr(it, 'name') || attr(it, 'title'); }); } catch (e) {}
+  log('popup ' + which + ' menu: ' + names.join(' / '));
+  if (!names.length || !pred(names)) { try { SE.keyCode(53); delay(0.3); } catch (e) {} return { pop: pop, value: attr(pop, 'value'), missing: true, items: names }; }
+  var idx = -1; names.forEach(function (n, k) { if (idx < 0 && want.test(String(n || '').trim())) idx = k; });
+  if (idx < 0) { SE.keyCode(53); delay(0.3); return { pop: pop, value: attr(pop, 'value'), missing: true, items: names }; }
+  items[idx].click(); delay(0.5);
+  return { pop: pop, value: attr(pop, 'value') };
 }
 
 // ---------- Format: export the raw import, rebuild it in the Prayer Room layout, import the result ----------
@@ -377,14 +387,14 @@ function formatAndImport(p, title) {
   }, 8);
   if (win) {
     // The finished sheet must land in the Prayer Room library. If that can't be confirmed, cancel rather than guess.
-    var libSel = choosePopup(win, isLibraryMenu, 'Prayer Room');
+    var libSel = choosePopup(win, isLibraryMenu, 'Prayer Room', 'library');
     if (!libSel || libSel.value !== 'Prayer Room') {
       var cancel = null;
       walkPruned(win, 6, 150).els.forEach(function (e) { if (!cancel && attr(e, 'role') === 'AXButton' && /^cancel$/i.test(attr(e, 'name') || attr(e, 'title'))) cancel = e; });
       try { cancel ? cancel.click() : SE.keyCode(53); } catch (e) { SE.keyCode(53); }
       return reply('error', 'Formatted “' + title + '” but couldn’t confirm the Prayer Room library in the Import window (it showed ' + (libSel ? '“' + libSel.value + '”' : 'no library choice') + '), so nothing was imported. The file is at ~/SongSpotterHelper/out/' + safe + '.pro.');
     }
-    var plSel = choosePopup(win, isPlaylistMenu, 'Prayer Room');
+    var plSel = choosePopup(win, isPlaylistMenu, 'Prayer Room', 'playlist');
     log('final import: library=' + libSel.value + ' playlist=' + (plSel ? plSel.value : '?'));
     var btn = null;
     walkPruned(win, 6, 150).els.forEach(function (e) { if (!btn && attr(e, 'role') === 'AXButton' && /^(import|ok|continue)$/i.test(attr(e, 'name') || attr(e, 'title'))) btn = e; });
