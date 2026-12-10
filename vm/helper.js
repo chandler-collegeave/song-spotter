@@ -159,28 +159,58 @@ function walk(root, maxDepth, cap) {      // depth-limited, capped tree walk (sa
   }
   return out;
 }
-function panel(p, field) {
-  var fr = rect(field); if (!fr) return null;
-  var src = [], rows = [];
-  walk(searchContainer(field), 8, 600).forEach(function (e) {
-    var r = rect(e), role = attr(e, 'role'); if (!r) return;
-    if (/Button|RadioButton|CheckBox/.test(role) && r.y > fr.y + fr.h - 4 && r.y < fr.y + fr.h + 70 && r.x >= fr.x - 50 && r.x + r.w <= fr.x + fr.w + 80) src.push({ e: e, r: r });
-    if (role === 'AXRow' && r.y > fr.y + fr.h && r.x >= fr.x - 80 && r.x <= fr.x + fr.w + 80) rows.push({ e: e, r: r });
+// Walk the search panel but DON'T descend into the results list: with an empty search box it
+// holds all 416 songs, and reading them one by one through accessibility takes minutes.
+// Tables are collected so their first few rows can be read after the title is typed.
+function walkPruned(root, maxDepth, cap) {
+  var out = [], tables = [], stack = [[root, 0]];
+  while (stack.length && out.length < cap) {
+    var it = stack.pop(), kids = [];
+    try { kids = it[0].uiElements(); } catch (e) {}
+    for (var i = kids.length - 1; i >= 0; i--) {
+      var k = kids[i], role = attr(k, 'role');
+      out.push(k);
+      if (role === 'AXTable' || role === 'AXOutline') { tables.push(k); continue; }
+      if (role === 'AXScrollArea') {
+        try { k.uiElements().forEach(function (t) { var r = attr(t, 'role'); if (r === 'AXTable' || r === 'AXOutline') tables.push(t); }); } catch (e) {}
+        continue;
+      }
+      if (/^(AXRow|AXList|AXBrowser)$/.test(role)) continue;
+      if (it[1] + 1 < maxDepth) stack.push([k, it[1] + 1]);
+    }
+  }
+  return { els: out, tables: tables };
+}
+function sourceButtons(field, cont) {
+  var fr = rect(field), src = [];
+  if (!fr) return [];
+  walkPruned(cont, 6, 200).els.forEach(function (e) {
+    var role = attr(e, 'role'); if (!/Button|RadioButton|CheckBox/.test(role)) return;
+    var r = rect(e); if (!r) return;
+    if (r.y > fr.y + fr.h - 4 && r.y < fr.y + fr.h + 70 && r.x >= fr.x - 50 && r.x + r.w <= fr.x + fr.w + 80) src.push({ e: e, r: r });
   });
   src.sort(function (a, b) { return a.r.x - b.r.x; });
-  rows.sort(function (a, b) { return a.r.y - b.r.y; });
-  return { sources: src.map(function (s) { return s.e; }), rows: rows.map(function (s) { return s.e; }) };
+  return src.map(function (s) { return s.e; });
+}
+function firstRows(cont, n) {
+  var t = walkPruned(cont, 6, 200).tables[0]; if (!t) return [];
+  var rows = [];
+  try { rows = t.rows(); } catch (e) {}
+  if (!rows || !rows.length) { try { rows = t.uiElements().filter(function (e) { return attr(e, 'role') === 'AXRow'; }); } catch (e) { rows = []; } }
+  return rows.slice(0, n);
 }
 function searchIn(p, field, srcIndex, title, waitSecs) {
-  var pn = panel(p, field);
-  if (!pn || pn.sources.length < 2) return { error: 'sources' };
-  var b = pn.sources[srcIndex];
+  var cont = searchContainer(field);
+  var srcs = sourceButtons(field, cont);
+  if (srcs.length < 2) return { error: 'sources' };
+  var b = srcs[srcIndex];
   try { b.click(); } catch (e) { try { clickCenter(b); } catch (e2) {} }
   delay(0.8);
   try { clickCenter(field); } catch (e) {}
   SE.keystroke('a', { using: 'command down' }); SE.keyCode(51); delay(0.2);   // clear the field
   SE.keystroke(title);
-  var rows = waitFor(function () { var x = panel(p, field); return x && x.rows.length ? x.rows : null; }, waitSecs);
+  delay(1);                                                                  // let the list narrow first
+  var rows = waitFor(function () { var r = firstRows(cont, 10); return r.length ? r : null; }, waitSecs);
   return { rows: rows || [], placeholder: placeholder(field) };
 }
 
@@ -247,8 +277,8 @@ function importSong(title) {
 // ---------- UI map for calibration ----------
 function inspect(tag, near) {
   var p = proc(), lines = [], root = near ? searchContainer(near) : null, els = [];
-  if (root) els = walk(root, 8, 600);
-  else { try { p.windows().forEach(function (w) { els = els.concat(walk(w, 6, 800)); }); } catch (e) {} }
+  if (root) els = walkPruned(root, 8, 300).els;
+  else { try { p.windows().forEach(function (w) { els = els.concat(walkPruned(w, 5, 300).els); }); } catch (e) {} }
   els.forEach(function (e) {
     var r = attr(e, 'role'); if (!r) return;
     var pos = ''; try { var a = e.position(), s = e.size(); pos = ' @' + a.join(',') + ' ' + s.join('x'); } catch (x) {}
