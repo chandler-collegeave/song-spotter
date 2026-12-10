@@ -115,11 +115,24 @@ code{background:#22262b;padding:1px 5px;border-radius:5px}
     <div class="find" id="find" hidden>
       <p id="findMsg">Not in your library? Search what was heard:</p>
       <p><q id="findPhrase"></q></p>
-      <div class="row"><a id="findSS" target="_blank" rel="noopener">Search SongSelect</a><a id="findG" target="_blank" rel="noopener">Search Google</a></div>
+      <div class="row"><a id="findSS" target="_blank" rel="noopener">Search SongSelect</a><a id="findG" target="_blank" rel="noopener">Search Google</a><button type="button" id="autoNow" hidden>Search below now</button></div>
     </div>
     <p class="hint" id="micHint">Uses the computer's default microphone input. Set it in System Settings → Sound → Input.</p>
   </div>
 </div>
+<style>
+.auto{margin:0 max(3vw,14px) 28px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.auto h2{font-size:15px;margin:0 0 4px;color:var(--dim);font-weight:600}
+.auto .q{color:var(--ink)}
+#gres{background:#fff;color:#111;border-radius:10px;margin-top:10px;min-height:0}
+#gres:empty{display:none}
+#gres .gsc-control-cse{padding:8px 12px}
+</style>
+<section class="auto" id="autoBox">
+  <h2>Automatic web search <span id="autoState"></span></h2>
+  <p class="hint" id="autoHint">When a song isn't in your library, Song Spotter searches lyric sites for what it heard and shows the results here.</p>
+  <div id="gres"></div>
+</section>
 
 <style>
 /* Lyric sheet = the ProPresenter "Prayer Room" theme, built on a 1920x1080 stage and scaled to fit.
@@ -156,6 +169,10 @@ code{background:#22262b;padding:1px 5px;border-radius:5px}
   <p class="hint">Start each song with <code># Song Title</code>. Section labels on their own line in parentheses, like <code>(v1)</code> <code>(pc)</code> <code>(c)</code> <code>(b)</code>, show on the lyric sheet but are ignored for matching. The lyric sheet starts column 2 at the first <code>(c)</code> and column 3 at the first <code>(b)</code>; put <code>---</code> on its own line to choose the column breaks yourself. Anything above the first <code>#</code> is ignored. Saved in this browser; use Copy all to keep a backup.</p>
   <textarea id="libText" spellcheck="false"></textarea>
   <div class="row"><span class="grow" id="libCount"></span><button id="libCopy">Copy all</button><button class="primary" id="libSave">Save library</button></div>
+  <div class="row" style="border-top:1px solid var(--line);padding-top:12px">
+    <label for="cxIn" class="grow" style="color:var(--ink)">Google search engine ID (for automatic web search)</label>
+  </div>
+  <div class="row"><input id="cxIn" placeholder="e.g. 0123456789abcdef0" autocomplete="off" style="flex:1 1 240px;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px"><button id="cxSave">Save ID</button></div>
 </div></div>
 
 <script id="core">
@@ -343,6 +360,39 @@ function renderFind(){
   $('findG').href='https://www.google.com/search?q='+encodeURIComponent(ph+' worship song');
 }
 setInterval(renderFind,1000);
+
+// ---------- Automatic web search (Google Programmable Search Element) ----------
+// The engine is limited to lyric/worship sites in its own settings. Its ID is stored in this browser only.
+const CX_KEY='songspotter.cx';let cx='';try{cx=localStorage.getItem(CX_KEY)||''}catch(_){}
+let gReady=false,gLoading=false,lastAutoQ='',lastAutoAt=0;
+function setAutoState(t){$('autoState').textContent=t?'· '+t:''}
+function loadGoogle(){
+  if(!cx||gReady||gLoading)return;gLoading=true;
+  window.__gcse={parsetags:'explicit',callback:()=>{
+    google.search.cse.element.render({div:'gres',tag:'searchresults-only',gname:'ss',attributes:{linkTarget:'_blank'}});
+    gReady=true;gLoading=false;setAutoState('ready');}};
+  const s=document.createElement('script');s.src='https://cse.google.com/cse.js?cx='+encodeURIComponent(cx);s.async=true;
+  s.onerror=()=>{gLoading=false;setAutoState('couldn\'t load Google search (check the ID and internet)')};
+  document.head.appendChild(s);
+}
+function autoSearch(q,force){
+  if(!cx){$('autoHint').textContent='To turn this on: open Library and paste your Google search engine ID at the bottom.';return}
+  if(!gReady){loadGoogle();return}
+  if(!force&&(q===lastAutoQ||Date.now()-lastAutoAt<8000))return;   // at most one search every 8 s
+  lastAutoQ=q;lastAutoAt=Date.now();
+  google.search.cse.element.getElement('ss').execute(q);
+  setAutoState('searched: “'+q+'”');
+}
+setInterval(()=>{   // search automatically once a phrase has gone unmatched for 4 s
+  $('autoNow').hidden=!cx;
+  if(unmatchedSince&&Date.now()-unmatchedSince>4000)autoSearch(heardPhrase());
+},1000);
+$('autoNow').onclick=()=>autoSearch(heardPhrase(),true);
+$('cxIn').value=cx;
+$('cxSave').onclick=()=>{cx=$('cxIn').value.trim();try{localStorage.setItem(CX_KEY,cx)}catch(_){}
+  $('cxSave').textContent=cx?'Saved ✓':'Cleared';setTimeout(()=>$('cxSave').textContent='Save ID',1500);
+  if(cx){$('autoHint').textContent='When a song isn\'t in your library, Song Spotter searches lyric sites for what it heard and shows the results here.';loadGoogle()}};
+if(cx)loadGoogle();else $('autoHint').textContent='Off. To turn it on, open Library and paste your Google search engine ID at the bottom.';
 function render(){
   const t=$('title');
   if(current){t.textContent=current.title;t.classList.remove('empty')}else{t.textContent='Waiting for lyrics…';t.classList.add('empty')}
