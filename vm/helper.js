@@ -115,9 +115,23 @@ function hintWords(hint, title) {   // likely artist words: the hint minus the t
 }
 // Score a result row (its texts: title, then artist/author/etc.) against the request.
 // < 0: definitely a different song. 10: exact title. 5: same title without the bracket part. +3 artist found in the hint.
+function splitRow(texts) {   // a SongSelect row can come back as one two-line text ("So Be It\nElevation Worship…")
+  var out = [];
+  texts.forEach(function (t) { String(t).split(/\r|\n|\u2028/).forEach(function (x) { x = x.trim(); if (x) out.push(x); }); });
+  return out;
+}
 function rowScore(texts, req) {
+  texts = splitRow(texts);
   if (!texts.length) return -1;
   var name = texts[0], score;
+  // Text read as one run ("So Be It Elevation Worship…"): if it starts with the exact title, treat the rest as the artist
+  var wantN = normFull(req.title);
+  for (var ti = 1; ti < texts.length; ti++) if (normFull(texts[ti]) === wantN) { texts = [texts[ti]].concat(texts.slice(0, ti), texts.slice(ti + 1)); break; }  // title not first (icon label, number…)
+  name = texts[0];
+  var joined = normFull(texts.join(' '));
+  if (normFull(name) !== wantN && norm(name) !== norm(req.title) && joined.indexOf(wantN + ' ') === 0) {
+    texts = [req.title, joined.slice(wantN.length + 1)]; name = req.title;
+  }
   if (normFull(name) === normFull(req.title)) score = 10;
   else if (norm(name) === norm(req.title)) {
     var a = parenOf(name), b = parenOf(req.title);
