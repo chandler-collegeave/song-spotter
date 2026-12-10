@@ -152,8 +152,21 @@ body.gsc-overflow-hidden{overflow:auto!important}
 <section class="auto" id="autoBox">
   <h2>Automatic web search <span id="autoState"></span></h2>
   <p class="hint" id="autoHint">When a song isn't in your library, Song Spotter searches lyric sites for what it heard and shows the results here.</p>
+  <div class="vmrow" id="vmRow" hidden>
+    <label for="vmTitle">Import on VM:</label>
+    <input id="vmTitle" placeholder="Song title as it appears in SongSelect" autocomplete="off">
+    <button class="primary" id="vmGo">Import on VM</button>
+  </div>
+  <p class="hint" id="vmStatus" hidden></p>
   <div id="gres"></div>
 </section>
+<style>
+.vmrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.vmrow[hidden]{display:none}
+.vmrow label{color:var(--ink);font-size:14px}
+.vmrow input{flex:1 1 260px;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+#vmStatus.ok{color:var(--ok)}#vmStatus.bad{color:#ffb4ad}#vmStatus.busy{color:var(--acc)}
+</style>
 
 <style>
 /* Lyric sheet = the ProPresenter "Prayer Room" theme, built on a 1920x1080 stage and scaled to fit.
@@ -194,6 +207,11 @@ body.gsc-overflow-hidden{overflow:auto!important}
     <label for="cxIn" class="grow" style="color:var(--ink)">Google search engine ID (for automatic web search)</label>
   </div>
   <div class="row"><input id="cxIn" placeholder="e.g. 0123456789abcdef0" autocomplete="off" style="flex:1 1 240px;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px"><button id="cxSave">Save ID</button></div>
+  <div class="row" style="border-top:1px solid var(--line);padding-top:12px">
+    <label for="vmIn" class="grow" style="color:var(--ink)">VM link code (shown at the end of the VM installer)</label>
+  </div>
+  <div class="row"><input id="vmIn" placeholder="ss-…" autocomplete="off" style="flex:1 1 240px;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px"><button id="vmSave">Save code</button><button id="vmTest">Test VM link</button></div>
+  <p class="hint" id="vmTestOut" style="margin:0"></p>
 </div></div>
 
 <style>
@@ -467,6 +485,48 @@ $('cxIn').value=cx;
 $('cxSave').onclick=()=>{cx=$('cxIn').value.trim();try{localStorage.setItem(CX_KEY,cx)}catch(_){}
   $('cxSave').textContent=cx?'Saved ✓':'Cleared';setTimeout(()=>$('cxSave').textContent='Save ID',1500);
   if(cx){$('autoHint').textContent='When a song isn\'t in your library, Song Spotter searches lyric sites for what it heard and shows the results here.';loadGoogle()}};
+// ---------- VM import link (ntfy.sh private topic shared with the VM helper) ----------
+// Song Spotter sends {cmd,title}; the helper replies on <topic>-status. Only a song title is sent.
+const VM_KEY='songspotter.vm';let vmTopic='';try{vmTopic=localStorage.getItem(VM_KEY)||''}catch(_){}
+let vmES=null,vmLastAt=0;
+function vmSay(t,cls){const s=$('vmStatus');s.hidden=!t;s.textContent=t||'';s.className='hint '+(cls||'')}
+function vmConnect(){
+  if(vmES){vmES.close();vmES=null}
+  $('vmRow').hidden=!vmTopic;if(!vmTopic)return;
+  try{
+    vmES=new EventSource('https://ntfy.sh/'+encodeURIComponent(vmTopic)+'-status/sse');
+    vmES.onmessage=e=>{let m;try{m=JSON.parse(JSON.parse(e.data).message)}catch(_){return}
+      vmLastAt=Date.now();
+      const cls={imported:'ok',pong:'ok',online:'ok',exists:'ok',working:'busy',inspected:'busy'}[m.state]||'bad';
+      vmSay('VM: '+m.text,cls);
+      if(m.state==='pong'){$('vmTestOut').textContent='✓ Connected. Library on the VM: '+(m.library||'?')+'.';$('vmTestOut').className='hint'}
+    };
+  }catch(_){vmSay('Couldn\'t connect to the VM link service.','bad')}
+}
+async function vmSend(o){
+  if(!vmTopic){vmSay('Add the VM link code in Library first.','bad');return false}
+  try{const r=await fetch('https://ntfy.sh/'+encodeURIComponent(vmTopic),{method:'POST',body:JSON.stringify(o)});return r.ok}
+  catch(_){vmSay('Couldn\'t reach the VM link service (check internet).','bad');return false}
+}
+$('vmIn').value=vmTopic;
+$('vmSave').onclick=()=>{vmTopic=$('vmIn').value.trim();try{localStorage.setItem(VM_KEY,vmTopic)}catch(_){}
+  $('vmSave').textContent=vmTopic?'Saved ✓':'Cleared';setTimeout(()=>$('vmSave').textContent='Save code',1500);vmConnect()};
+$('vmTest').onclick=async()=>{$('vmTestOut').textContent='Testing…';$('vmTestOut').className='hint';const t0=Date.now();
+  if(!await vmSend({cmd:'ping'}))return;
+  setTimeout(()=>{if(vmLastAt<t0){$('vmTestOut').textContent='No answer from the VM in 10 s. Is the VM running with SongSpotterHelper open?';$('vmTestOut').className='hint warn'}},10000)};
+$('vmGo').onclick=async()=>{const t=$('vmTitle').value.trim();if(!t){vmSay('Type the song title first.','bad');return}
+  if(await vmSend({cmd:'import',title:t}))vmSay('Sent “'+t+'” to the VM…','busy')};
+$('vmTitle').addEventListener('keydown',e=>{if(e.key==='Enter')$('vmGo').click()});
+// Pre-fill the title from the top web result (operator can edit before sending)
+function cleanResultTitle(t){
+  t=t.replace(/\s*[|]\s*.*$/,'').trim();                                   // drop "| Site name"
+  let m=t.match(/^(.+?)\s+(Lyrics|Chords)\s+[-–]\s+.+$/i);if(m)return m[1].trim();   // "Title Lyrics - Artist", "Title Chords - Site"
+  m=t.match(/^.+?\s+[–-]\s+(.+?)(\s+Lyrics)?$/i);if(m)return m[1].trim();   // "Artist – Title Lyrics"
+  return t.replace(/\s+(Lyrics|Chords).*$/i,'').trim();
+}
+new MutationObserver(()=>{const a=document.querySelector('#gres a.gs-title');if(!a)return;
+  const t=cleanResultTitle(a.textContent||'');if(t&&document.activeElement!==$('vmTitle'))$('vmTitle').value=t}).observe($('gres'),{childList:true,subtree:true});
+vmConnect();
 if(cx)loadGoogle();else $('autoHint').textContent='Off. To turn it on, open Library and paste your Google search engine ID at the bottom.';
 function render(){
   const t=$('title');
