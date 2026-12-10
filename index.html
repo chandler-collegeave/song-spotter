@@ -124,9 +124,24 @@ code{background:#22262b;padding:1px 5px;border-radius:5px}
 .auto{margin:0 max(3vw,14px) 28px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
 .auto h2{font-size:15px;margin:0 0 4px;color:var(--dim);font-weight:600}
 .auto .q{color:var(--ink)}
-#gres{background:#fff;color:#111;border-radius:10px;margin-top:10px;min-height:0}
+#gres{border-radius:10px;margin-top:10px;min-height:0}
 #gres:empty{display:none}
-#gres .gsc-control-cse{padding:8px 12px}
+/* Google results restyled to match Song Spotter (dark panel, warm white titles, blue links) */
+#gres .gsc-control-cse,#gres .gsc-control-wrapper-cse,#gres .gsc-results-wrapper-overlay,#gres .gsc-results-wrapper-nooverlay,#gres .gsc-wrapper,#gres .gsc-resultsbox-visible,#gres .gsc-results,#gres .gsc-above-wrapper-area{background:transparent!important;border:0!important;font-family:inherit!important;padding:0!important}
+#gres .gsc-webResult.gsc-result,#gres .gsc-result{background:#1f2328!important;border:1px solid var(--line)!important;border-radius:10px;padding:10px 14px!important;margin:0 0 8px!important}
+#gres .gsc-webResult.gsc-result:hover{border-color:var(--acc)!important}
+#gres .gs-title,#gres .gs-title *,#gres a.gs-title{color:var(--ink)!important;font-size:17px!important;font-weight:600!important;text-decoration:none!important;height:auto!important}
+#gres a.gs-title:hover,#gres a.gs-title:hover *{color:var(--acc)!important}
+#gres .gs-title b{color:var(--ink)!important}
+#gres .gs-snippet,#gres .gs-snippet b{color:#c9ced4!important;font-size:14px!important;line-height:1.45!important}
+#gres .gs-visibleUrl,#gres .gsc-url-top,#gres .gs-visibleUrl-breadcrumb,#gres .gs-visibleUrl-breadcrumb span{color:var(--acc)!important;font-size:13px!important}
+#gres .gsc-result-info,#gres .gcsc-branding,#gres .gcsc-find-more-on-google,#gres .gcsc-find-more-on-google-text{color:var(--dim)!important;font-size:12px!important}
+#gres .gcsc-find-more-on-google-magnifier{fill:var(--dim)!important}
+#gres .gsc-cursor-page{color:var(--dim)!important;background:transparent!important;border:1px solid var(--line)!important;border-radius:8px;padding:4px 10px!important;text-decoration:none!important}
+#gres .gsc-cursor-current-page{color:var(--bg)!important;background:var(--acc)!important;border-color:var(--acc)!important}
+#gres .gs-no-results-result .gs-snippet{background:transparent!important;border:0!important;color:var(--dim)!important}
+#gres .gsc-adBlock,#gres .gsc-adBlockVertical{background:#1f2328!important;border-radius:10px;opacity:.85}
+#gres .gs-image-box,#gres .gs-web-image-box{display:none!important}
 /* Keep Google's results inside this box even when the engine's layout is set to "Overlay" (a full-screen pop-up) */
 #gres .gsc-results-wrapper-overlay{position:static!important;inset:auto!important;width:auto!important;height:auto!important;max-height:440px;overflow:auto!important;box-shadow:none!important;padding:4px!important;margin:0!important;transform:none!important}
 .gsc-modal-background-image,.gsc-results-close-btn{display:none!important}
