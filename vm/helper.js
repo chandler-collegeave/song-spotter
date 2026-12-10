@@ -466,9 +466,9 @@ function formatAndImport(p, title, req) {
   if (!loadStencil()) return reply('error', 'Imported, but the formatter didn’t load. The raw song is in the VM Imports library; format it by hand.');
   var ex = exportCurrentAsBundle(p);
   if (ex.error) return reply('error', 'Imported to the VM Imports library, but formatting failed: ' + ex.error);
-  var res;
+  var res, b64;
   try {
-    var b64 = sh('base64 -i ' + q(ex.file)).replace(/\s+/g, '');
+    b64 = sh('base64 -i ' + q(ex.file)).replace(/\s+/g, '');
     res = ProStencil.formatBundle(ProStencil.b64ToBytes(b64), title);
   } catch (e) { return reply('error', 'Imported to the VM Imports library, but couldn’t read the song to format it (' + e.message + ').'); }
   // Make sure SongSelect gave us the song that was asked for before it goes anywhere near Prayer Room.
@@ -483,6 +483,12 @@ function formatAndImport(p, title, req) {
   if (ov !== null) log('lyric check: ' + Math.round(ov * 100) + '% of sung words are in “' + got + '”');
   if (!why && ov !== null && ov < 0.3) why = 'its lyrics don’t match what was sung (' + Math.round(ov * 100) + '% of words)';
   if (why) { sh('rm -f ' + q(ex.file)); return reply('error', 'Stopped: ' + why + '. Nothing was added to Prayer Room (the raw copy is only in VM Imports).'); }
+  // Use SongSelect's own title (its capitalization and punctuation), not what was typed or found on the web.
+  // ProPresenter adds "-1" to a duplicate name in VM Imports; that's not part of the title.
+  var ssTitle = String(got || '').replace(/-\d+$/, '').trim();
+  if (ssTitle && ssTitle !== title) {
+    try { res = ProStencil.formatBundle(ProStencil.b64ToBytes(b64), ssTitle); title = ssTitle; } catch (e) { log('retitle failed ' + e); }
+  }
   var outDir = DIR + '/out'; sh('mkdir -p ' + q(outDir));
   var safe = title.replace(/[\/:*?"<>|\\]/g, '').trim() || 'Song';
   var outFile = outDir + '/' + safe + '.pro';

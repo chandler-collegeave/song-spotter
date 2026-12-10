@@ -283,9 +283,21 @@
   function formatBundle(bundleBytes, title) {
     var r = readBundle(bundleBytes), secs = readSections(r.pro);
     if (!secs.length) throw new Error('no lyrics found in the exported song');
-    return { bytes: buildPrayerRoom({ title: title || r.name, pages: layoutPages(secs) }), sections: secs.length, pages: layoutPages(secs).length, name: r.name,
+    return { bytes: copyCcli(r.pro, buildPrayerRoom({ title: title || r.name, pages: layoutPages(secs) })), sections: secs.length, pages: layoutPages(secs).length, name: r.name,
       text: secs.map(function (x) { return x.lines.join(' '); }).join(' '),      // lyrics, for checking it's the song that was sung
       meta: bytesToStr(r.pro).replace(/[^\x20-\x7e]+/g, ' ') };                  // printable strings (title, CCLI author…), for the artist check
+  }
+  // Carry SongSelect's song info (field 14: title, authors, copyright, CCLI number) over to the finished sheet,
+  // so ProPresenter's copyright line and CCLI reporting see the same song SongSelect imported.
+  function copyCcli(rawPro, built) {
+    try {
+      var src = decode(rawPro, 0, rawPro.length), info = src.filter(function (n) { return n.fn === 14; })[0];
+      if (!info || !(info.kids || (info.data && info.data.length))) return built;
+      var out = decode(built, 0, built.length), done = false;
+      out = out.map(function (n) { if (n.fn === 14 && !done) { done = true; return info; } return n; });
+      if (!done) out.push(info);
+      return encode(out);
+    } catch (e) { return built; }
   }
   function bytesToB64(b) {
     var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', s = '';
