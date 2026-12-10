@@ -44,6 +44,7 @@ code{background:#22262b;padding:1px 5px;border-radius:5px}
   </style>
   <button class="primary" id="listenBtn">Start listening</button>
   <button id="lyricsBtn">Show lyrics</button>
+  <button id="addBtn">Add song</button>
   <button id="libBtn">Library</button>
 </header>
 
@@ -115,7 +116,7 @@ code{background:#22262b;padding:1px 5px;border-radius:5px}
     <div class="find" id="find" hidden>
       <p id="findMsg">Not in your library? Search what was heard:</p>
       <p><q id="findPhrase"></q></p>
-      <div class="row"><a id="findSS" target="_blank" rel="noopener">Search SongSelect</a><a id="findG" target="_blank" rel="noopener">Search Google</a><button type="button" id="autoNow" hidden>Search below now</button></div>
+      <div class="row"><a id="findSS" target="_blank" rel="noopener">Search SongSelect</a><a id="findG" target="_blank" rel="noopener">Search Google</a><button type="button" class="primary" id="findAdd">Paste lyrics from SongSelect</button><button type="button" id="autoNow" hidden>Search below now</button></div>
     </div>
     <p class="hint" id="micHint">Uses the computer's default microphone input. Set it in System Settings → Sound → Input.</p>
   </div>
@@ -195,6 +196,28 @@ body.gsc-overflow-hidden{overflow:auto!important}
   <div class="row"><input id="cxIn" placeholder="e.g. 0123456789abcdef0" autocomplete="off" style="flex:1 1 240px;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px"><button id="cxSave">Save ID</button></div>
 </div></div>
 
+<style>
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:35;display:none;align-items:center;justify-content:center;padding:16px}
+.modal.open{display:flex}
+.mbox{width:min(1100px,100%);max-height:100%;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px}
+.mgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media(max-width:760px){.mgrid{grid-template-columns:minmax(0,1fr)}}
+.mgrid label{font-size:13px;color:var(--dim)}
+.mbox textarea,.mbox input{width:100%;font:15px/1.45 ui-monospace,Menlo,monospace;background:#0b0d0f;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px}
+.mbox textarea{height:46vh;resize:vertical}
+.mbox input{font-family:inherit;font-size:16px;min-height:44px}
+</style>
+<div class="modal" id="addModal" role="dialog" aria-labelledby="addH"><div class="mbox">
+  <div class="row"><strong class="grow" id="addH" style="color:var(--ink);font-size:18px">Add a song</strong><button id="addClose">Close</button></div>
+  <p class="hint" style="margin:0">In SongSelect, open the song's <b>Lyrics</b> view, select all the lyrics (⌘A inside the lyrics, or drag), copy, and paste on the left. Headings like "Verse 1", "Chorus" and "Bridge" become <code>(v1)</code> <code>(c)</code> <code>(b)</code>. Check and fix the result on the right, then add it.</p>
+  <div class="row"><input id="addTitle" placeholder="Song title (filled in automatically)" style="flex:1 1 300px"></div>
+  <div class="mgrid">
+    <div><label for="addIn">Pasted lyrics</label><textarea id="addIn" spellcheck="false" placeholder="Paste here"></textarea></div>
+    <div><label for="addOut">Ready for Song Spotter (you can edit this)</label><textarea id="addOut" spellcheck="false"></textarea></div>
+  </div>
+  <div class="row"><span class="grow" id="addInfo"></span><button class="primary" id="addGo">Add to library and show it</button></div>
+</div></div>
+
 <script id="core">
 // ---------- Matching core (no DOM) ----------
 const STOP=new Set('the a an and to of you i my me is it in so we your our be for on that this with all are was how what oh ah yeah im its as at by do from can will just us he his him they there'.split(' '));
@@ -208,6 +231,7 @@ function parseLibrary(text){
     const line=raw.trim(),h=line.match(/^#\s*(.+)$/);
     if(h){cur={title:h[1].trim(),sections:[]};sec=null;brk=false;songs.push(cur);continue}
     if(!cur||!line)continue;
+    if(line.startsWith('%')){(cur.credits=cur.credits||[]).push(line.slice(1).trim());continue}   // % = credit/copyright note, not shown
     if(/^-{3,}$/.test(line)){brk=true;sec=null;continue}   // --- forces a new column
     const lab=isLabel(line);
     if(lab!==null){sec={label:lab,lines:[],brk};brk=false;cur.sections.push(sec);continue}
@@ -271,6 +295,36 @@ function bestLine(song,recentWords){
   const q=new Set(gramSet(recentWords).filter(g=>kindOf(g)!=='w'));let best=null,bs=0;
   song.lineList.forEach((l,i)=>{let s=0;q.forEach(g=>{if(l.g.has(g))s+=WEIGHT[kindOf(g)]});if(s>bs){bs=s;best=i}});
   return best;
+}
+// ---- Convert lyrics pasted from SongSelect (or ProPresenter / PCO) into the library format ----
+// "Verse 1" -> (v1), "Chorus" -> (c), "Pre-Chorus 2" -> (pc2), "Bridge" -> (b) ...
+// Licensing/footer lines are kept aside (not shown on the sheet) so they can still be credited.
+const HEAD_MAP=[[/^pre[\s-]?chorus$/,'pc'],[/^chorus$|^refrain$/,'c'],[/^verse$/,'v'],[/^bridge$/,'b'],[/^tag$/,'tag'],
+  [/^intro$/,'i'],[/^outro$/,'o'],[/^ending$/,'e'],[/^interlude$|^instrumental$|^turnaround$/,'inst'],[/^vamp$/,'vamp'],[/^misc(ellaneous)?$/,'misc']];
+const FOOTER=/^(ccli|©|\(c\)|copyright|for use solely|note:|licen[cs]e|all rights reserved|admin\.?\s|administered|words and music|music by|words by|public domain)/i;
+function headingLabel(line){
+  const m=line.trim().replace(/[:.]$/,'').match(/^[(\[]?([A-Za-z][A-Za-z\s-]*?)\s*(\d*)[)\]]?$/);if(!m)return null;
+  const name=m[1].toLowerCase().trim();for(const [re,code] of HEAD_MAP)if(re.test(name))return code+(m[2]&&!(code==='v'&&!m[2])?m[2]:'');
+  return null;
+}
+function convertPasted(text,titleHint){
+  const lines=text.replace(/\r/g,'').split('\n').map(l=>l.replace(/\s+$/,''));
+  let title=(titleHint||'').trim(),pre=[],out=[],credits=[],seen=false,blank=false,footer=false;
+  const firstHead=lines.findIndex(l=>headingLabel(l)!==null);
+  lines.forEach((raw,i)=>{
+    const l=raw.trim();
+    if(!l){blank=true;return}
+    if(footer||FOOTER.test(l)){if(seen)footer=true;credits.push(l);return}   // everything after the footer starts is credits
+    const lab=headingLabel(l);
+    if(lab!==null){if(out.length)out.push('');out.push('('+lab+')');seen=true;blank=false;return}
+    if(!seen&&firstHead>0&&i<firstHead){pre.push(l);return}       // title / authors above the first heading
+    if(!seen&&!out.length){out.push('(v1)');seen=true}
+    if(blank&&out.length&&!/^\(.+\)$/.test(out[out.length-1])&&firstHead<0){out.push('');out.push('(v'+(out.filter(x=>/^\(v\d*\)$/.test(x)).length+1)+')')}
+    blank=false;out.push(l);
+  });
+  if(!title)title=pre[0]||'Untitled song';
+  if(pre.length>1)credits.unshift(...pre.slice(1));
+  return {title,body:out.join('\n'),credits};
 }
 const SECTION_NAMES={v:'Verse',c:'Chorus',pc:'Pre-chorus',b:'Bridge',tag:'Tag',i:'Intro',o:'Outro',e:'Ending',inst:'Instrumental'};
 // Split sections into 3 columns. Manual --- breaks win; otherwise the
@@ -599,6 +653,38 @@ $('autoBtn').onclick=()=>{locked=false;evaluate()};
 $('lyricsBtn').onclick=()=>{$('sheet').classList.add('open');renderSheet()};
 $('sheetClose').onclick=()=>$('sheet').classList.remove('open');
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('sheet').classList.remove('open');$('drawer').classList.remove('open')}});
+// ---------- Add song (paste from SongSelect) ----------
+let addCredits=[],outEdited=false;
+function addConvert(){
+  const r=convertPasted($('addIn').value,$('addTitle').dataset.user?$('addTitle').value:'');
+  if(!$('addTitle').dataset.user)$('addTitle').value=$('addIn').value.trim()?r.title:'';
+  addCredits=r.credits;
+  if(!outEdited)$('addOut').value=r.body;
+  const secs=($('addOut').value.match(/^\(.+\)$/gm)||[]);
+  $('addInfo').textContent=$('addIn').value.trim()?`${secs.length} section${secs.length===1?'':'s'}: ${secs.join(' ')}${addCredits.length?` · ${addCredits.length} credit line${addCredits.length===1?'':'s'} kept as notes`:''}`:'';
+}
+function openAdd(){$('addIn').value='';$('addOut').value='';$('addTitle').value='';delete $('addTitle').dataset.user;outEdited=false;addCredits=[];addConvert();$('addModal').classList.add('open');$('addIn').focus()}
+$('addBtn').onclick=openAdd;$('findAdd').onclick=openAdd;
+$('addClose').onclick=()=>$('addModal').classList.remove('open');
+$('addIn').addEventListener('input',()=>{outEdited=false;addConvert()});
+$('addTitle').addEventListener('input',()=>{$('addTitle').dataset.user='1';addConvert()});
+$('addOut').addEventListener('input',()=>{outEdited=true;addConvert()});
+$('addGo').onclick=()=>{
+  const title=$('addTitle').value.trim(),body=$('addOut').value.trim();
+  if(!title||!body){$('addInfo').textContent='Add a title and some lyrics first.';return}
+  // replace a song with the same title, otherwise append
+  const blocks=libText.split(/\n(?=#\s)/),key=t=>t.toLowerCase().replace(/[^a-z0-9]/g,'');
+  const entry='# '+title+'\n'+addCredits.map(c=>'% '+c).join('\n')+(addCredits.length?'\n':'')+body+'\n';
+  const at=blocks.findIndex(b=>{const m=b.match(/^#\s*(.+)/);return m&&key(m[1])===key(title)});
+  if(at>=0)blocks[at]=entry;else blocks.push(entry);
+  libText=blocks.join('\n').replace(/\n{3,}/g,'\n\n');
+  try{localStorage.setItem(KEY,libText)}catch(_){}
+  layoutCache=new Map();idx=buildIndex(parseLibrary(libText));
+  current=idx.songs.find(s=>key(s.title)===key(title))||null;locked=true;curLine=null;lastRanked=[];
+  $('addModal').classList.remove('open');render();
+  hint(`Added “${title}”. Press C to copy it into ProPresenter, or Show lyrics to see the sheet.`);
+};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('addModal').classList.remove('open')});
 function countText(){const n=idx.songs.length,l=idx.songs.reduce((a,s)=>a+s.lineList.length,0);$('libCount').textContent=`${n} song${n===1?'':'s'}, ${l} lines`}
 $('libBtn').onclick=()=>{$('libText').value=libText;countText();$('drawer').classList.add('open')};
 $('libClose').onclick=()=>$('drawer').classList.remove('open');
