@@ -129,9 +129,10 @@ function clickCenter(e) {
 function rect(e) { try { var a = e.position(), s = e.size(); return { x: a[0], y: a[1], w: s[0], h: s[1] }; } catch (x) { return null; } }
 function focusedEl(p) { try { return p.attributes.byName('AXFocusedUIElement').value(); } catch (e) { return null; } }
 function placeholder(e) { try { return String(e.attributes.byName('AXPlaceholderValue').value() || ''); } catch (x) { return ''; } }
-function rowTexts(row) {
+function rowTexts(row) {   // texts in a result row: only two levels deep (cells -> text), which is fast
   var t = [];
-  try { row.entireContents().forEach(function (e) { if (attr(e, 'role') === 'AXStaticText') { var v = attr(e, 'value') || attr(e, 'name'); if (v) t.push(v); } }); } catch (e) {}
+  function take(e) { if (attr(e, 'role') === 'AXStaticText') { var v = attr(e, 'value') || attr(e, 'name'); if (v) t.push(v); return true; } return false; }
+  try { row.uiElements().forEach(function (c) { if (!take(c)) { try { c.uiElements().forEach(take); } catch (e) {} } }); } catch (e) {}
   if (!t.length) { var l = label(row).replace(/\s+/g, ' ').trim(); if (l) t.push(l); }
   return t;
 }
@@ -199,20 +200,25 @@ function firstRows(cont, n) {
   if (!rows || !rows.length) { try { rows = t.uiElements().filter(function (e) { return attr(e, 'role') === 'AXRow'; }); } catch (e) { rows = []; } }
   return rows.slice(0, n);
 }
-function searchIn(p, field, srcIndex, title, waitSecs) {
-  var cont = searchContainer(field);
-  var srcs = sourceButtons(field, cont);
-  if (srcs.length < 2) return { error: 'sources' };
+// Switch source and type the title. Source buttons are found once and reused.
+function typeIn(field, srcs, srcIndex, title) {
   var b = srcs[srcIndex];
   try { b.click(); } catch (e) { try { clickCenter(b); } catch (e2) {} }
-  delay(0.8);
+  delay(0.5);
   try { clickCenter(field); } catch (e) {}
-  SE.keystroke('a', { using: 'command down' }); SE.keyCode(51); delay(0.2);   // clear the field
+  SE.keystroke('a', { using: 'command down' }); SE.keyCode(51); delay(0.15);  // clear the field
   SE.keystroke(title);
-  delay(1);                                                                  // let the list narrow first
-  var rows = waitFor(function () { var r = firstRows(cont, 10); return r.length ? r : null; }, waitSecs);
-  return { rows: rows || [], placeholder: placeholder(field) };
 }
+function searchIn(p, field, srcIndex, title, waitSecs, srcs) {
+  var cont = searchContainer(field);
+  srcs = srcs || sourceButtons(field, cont);
+  if (srcs.length < 2) return { error: 'sources' };
+  typeIn(field, srcs, srcIndex, title);
+  delay(0.8);                                                                // let the list narrow first
+  var rows = waitFor(function () { var r = firstRows(cont, 3); return r.length ? r : null; }, waitSecs);
+  return { rows: rows || [], placeholder: placeholder(field), srcs: srcs, cont: cont };
+}
+function importWindow(p) { try { var w = p.windows.byName('Import'); return w.exists() ? w : null; } catch (e) { return null; } }
 
 function importSong(title) {
   if (!title) return reply('error', 'No song title was sent.');
@@ -244,21 +250,29 @@ function importSong(title) {
     return reply('added', '“' + hit.name + '” was already in the library. Added it to the playlist under From VM.', { title: hit.name });
   }
 
-  // 2) Not in the library: import from SongSelect
+  // 2) Not in the library: import from SongSelect.
+  // Fast path, like a person: type the title, wait for results, ↓ to the top result, Return to import.
   reply('working', 'Not in the library. Searching SongSelect for “' + title + '”…');
-  var ss = searchIn(p, field, 1, title, 12);
-  if (ss.placeholder && !/songselect/i.test(ss.placeholder)) {
+  typeIn(field, lib.srcs, 1, title);
+  var ph = placeholder(field);
+  if (ph && !/songselect/i.test(ph)) {
     inspect('search', field); SE.keyCode(53);
-    return reply('calibrate', 'Couldn’t switch the VM’s search to SongSelect (it shows “' + ss.placeholder + '”). Import “' + title + '” by hand.');
+    return reply('calibrate', 'Couldn’t switch the VM’s search to SongSelect (it shows “' + ph + '”). Import “' + title + '” by hand.');
   }
-  if (!ss.rows.length) { SE.keyCode(53); return reply('notfound', 'SongSelect found nothing for “' + title + '”. Check the title and try again.'); }
-  var row = ss.rows[0], picked = rowTexts(row).join(' – ');
-  try { row.selected = true; } catch (e) {}
-  try { clickCenter(row); } catch (e) {}
-  delay(0.6);
+  delay(3);                                                      // SongSelect results come from the internet
+  var picked = '';
+  SE.keyCode(125); delay(0.3);                                   // ↓ selects the top result
   SE.keyCode(36);                                                // Return = Import
-
-  var dlg = waitFor(function () { var w = p.windows.byName('Import'); return w.exists() ? w : null; }, 10);
+  var dlg = waitFor(function () { return importWindow(p); }, 5);
+  if (!dlg) {
+    // Slow fallback: find and click the top result
+    var rows = waitFor(function () { var r = firstRows(lib.cont, 1); return r.length ? r : null; }, 8) || [];
+    if (!rows.length) { SE.keyCode(53); return reply('notfound', 'SongSelect found nothing for “' + title + '”. Check the title and try again.'); }
+    picked = rowTexts(rows[0]).join(' – ');
+    try { clickCenter(rows[0]); } catch (e) {}
+    delay(0.5); SE.keyCode(36);
+    dlg = waitFor(function () { return importWindow(p); }, 8);
+  }
   if (!dlg) { SE.keyCode(53); return reply('error', 'The Import window didn’t open. Import “' + title + '” by hand.'); }
 
   // Check the destination before importing (ProPresenter remembers the last settings)
