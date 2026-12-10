@@ -318,6 +318,7 @@ function convertPasted(text,titleHint){
     const lab=headingLabel(l);
     if(lab!==null){if(out.length)out.push('');out.push('('+lab+')');seen=true;blank=false;return}
     if(!seen&&firstHead>0&&i<firstHead){pre.push(l);return}       // title / authors above the first heading
+    if(firstHead<0&&i===lines.findIndex(x=>x.trim())&&!(lines[i+1]||'').trim()){pre.push(l);return}   // no headings: a lone first line is the title
     if(!seen&&!out.length){out.push('(v1)');seen=true}
     if(blank&&out.length&&!/^\(.+\)$/.test(out[out.length-1])&&firstHead<0){out.push('');out.push('(v'+(out.filter(x=>/^\(v\d*\)$/.test(x)).length+1)+')')}
     blank=false;out.push(l);
