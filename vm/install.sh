@@ -67,6 +67,9 @@ say "5/6  Building and starting the helper app…"
 ( osascript -e 'tell application "SongSpotterHelper" to quit' >/dev/null 2>&1 & ) ; sleep 2
 pkill -f "SongSpotterHelper.app/Contents/MacOS" >/dev/null 2>&1 || true   # force-quit if it was stuck
 [ -f "$DIR/listener.pid" ] && kill "$(cat "$DIR/listener.pid")" 2>/dev/null || true
+pkill -f "$DIR/listen.sh" >/dev/null 2>&1 || true            # message listener loop (restarted by the helper)
+pkill -f "ppng.io/" >/dev/null 2>&1 || true
+pkill -f "ntfy.sh/.*/json" >/dev/null 2>&1 || true
 # The app is a fixed launcher (stub.js) that loads helper.js, so it is only built once.
 # Rebuilding it would make macOS forget the Accessibility permission.
 if [ ! -d "$APP" ] || [ ! -f "$DIR/.launcher-built" ]; then

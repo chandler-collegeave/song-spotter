@@ -39,13 +39,30 @@ function reply(state, text, extra) {
   sh('curl -s -m 10 -d @' + q(DIR + '/out.json') + ' https://ntfy.sh/' + CFG.topic + '-status >/dev/null 2>&1 &');
   log(state + ': ' + text);
 }
+// Requests from Song Spotter arrive two ways, both appended to inbox.jsonl:
+//  - ppng.io (piping server): ntfy.sh stopped accepting messages sent from web pages in Dec 2026, so Song Spotter
+//    sends here. Each GET receives one message, so a small loop reconnects right away.
+//  - ntfy.sh, kept in case it accepts browser messages again.
+function listenerScript() {
+  var t = CFG.topic;
+  return '#!/bin/bash\ncd ' + q(DIR) + '\n' +
+    'curl -sN "https://ntfy.sh/' + t + '/json" >> inbox.jsonl 2>/dev/null &\n' +
+    'while true; do\n' +
+    '  curl -s --max-time 3600 "https://ppng.io/' + t + '-cmd" >> inbox.jsonl 2>/dev/null\n' +
+    '  printf "\\n" >> inbox.jsonl; sleep 0.5\n' +
+    '  pgrep -f "ntfy.sh/' + t + '/json" >/dev/null || (curl -sN "https://ntfy.sh/' + t + '/json" >> inbox.jsonl 2>/dev/null &)\n' +
+    'done\n';
+}
+function stopListener() {
+  sh('pkill -f ' + q(DIR + '/listen.sh') + ' 2>/dev/null; pkill -f ' + q('ppng.io/' + CFG.topic) + ' 2>/dev/null; pkill -f ' + q('ntfy.sh/' + CFG.topic + '/json') + ' 2>/dev/null; true');
+}
 function ensureListener() {
   if (Date.now() - lastListenerCheck < 5000) return;
   lastListenerCheck = Date.now();
-  var pid = sh('cat ' + q(DIR + '/listener.pid') + ' 2>/dev/null');
-  if (pid && sh('kill -0 ' + pid + ' 2>/dev/null && echo ok') === 'ok') return;
-  // One long-lived connection streams new requests into inbox.jsonl
-  sh('cd ' + q(DIR) + ' && (nohup curl -sN "https://ntfy.sh/' + CFG.topic + '/json" >> inbox.jsonl 2>/dev/null & echo $! > listener.pid)');
+  if (sh('pgrep -f ' + q(DIR + '/listen.sh') + ' >/dev/null && echo ok') === 'ok') return;
+  stopListener();
+  writeText(DIR + '/listen.sh', listenerScript());
+  sh('chmod +x ' + q(DIR + '/listen.sh') + ' && (nohup ' + q(DIR + '/listen.sh') + ' >/dev/null 2>&1 &)');
   log('listener (re)started');
 }
 function readInbox() {
@@ -57,8 +74,9 @@ function readInbox() {
   chunk.slice(0, nl).split('\n').forEach(function (line) {
     try {
       var m = JSON.parse(line);
+      if (m.cmd) return queue.push(m);                         // straight from ppng.io
       if (m.event !== 'message') return;
-      queue.push(JSON.parse(m.message));
+      queue.push(JSON.parse(m.message));                      // wrapped by ntfy.sh
     } catch (e) {}
   });
   if (pos > 200000 && !queue.length) { writeText(DIR + '/inbox.jsonl', ''); pos = 0; }
@@ -86,7 +104,7 @@ function helperIdle() {
   return 1;   // check again in 1 second
 }
 function helperQuit() {
-  sh('kill $(cat ' + q(DIR + '/listener.pid') + ') 2>/dev/null');
+  stopListener();
   return true;
 }
 

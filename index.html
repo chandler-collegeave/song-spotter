@@ -525,8 +525,14 @@ function vmConnect(){
 }
 async function vmSend(o){
   if(!vmTopic){vmSay('Add the VM link code in Library first.','bad');return false}
-  try{const r=await fetch('https://ntfy.sh/'+encodeURIComponent(vmTopic),{method:'POST',body:JSON.stringify(o)});return r.ok}
-  catch(_){vmSay('Couldn\'t reach the VM link service (check internet).','bad');return false}
+  // ntfy.sh no longer accepts messages sent from web pages (Dec 2026), so requests go through ppng.io,
+  // a piping server: the send completes once the VM helper picks it up. Replies still come back over ntfy.sh.
+  const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),15000);
+  try{const r=await fetch('https://ppng.io/'+encodeURIComponent(vmTopic)+'-cmd',{method:'POST',body:JSON.stringify(o)+'\n',signal:ac.signal});
+    clearTimeout(timer);if(!r.ok)vmSay('The VM link service answered '+r.status+'. Try again in a moment.','bad');return r.ok}
+  catch(e){clearTimeout(timer);
+    vmSay(e.name==='AbortError'?'The VM didn\'t pick up the request in 15 s. Is the VM on with SongSpotterHelper running? (After this update, re-run the install command on the VM once.)'
+      :'Couldn\'t reach the VM link service (check internet).','bad');return false}
 }
 $('vmIn').value=vmTopic;
 $('vmSave').onclick=()=>{vmTopic=$('vmIn').value.trim().toLowerCase().replace(/\s+/g,'-');$('vmIn').value=vmTopic;try{localStorage.setItem(VM_KEY,vmTopic)}catch(_){}
