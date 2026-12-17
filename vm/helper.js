@@ -116,6 +116,7 @@ function handle(c) {
   if (c.cmd === 'dbinfo') return dbInfo();
   if (c.cmd === 'update') return selfUpdate();
   if (c.cmd === 'dbpeek') return dbPeek();
+  if (c.cmd === 'libsync') return libSync();
   reply('error', 'This VM helper doesn’t know “' + c.cmd + '” yet. Re-run the install command on the VM to update it.');
 }
 
@@ -628,6 +629,21 @@ function dbPeek() {
   out.push('search libs: ' + sql(f, "select substr(path,1,instr(path,'/')) || ' ' || count(*) from presentation_search group by 1").replace(/\n/g, ' | '));
   sendLong('dbinfo', out.join('\n'));
   reply('inspected', 'Sent where songs live in the database (no lyrics).');
+}
+// Send every Prayer Room song's title, author and words to Song Spotter, from ProPresenter's own search index
+// (a read-only copy of the workspace database). Song Spotter is waiting on the -lib channel when it asks for this.
+function libSync() {
+  var db = workspaceDbs().filter(function (d) { return /workspace-v1/.test(d); })[0];
+  if (!db) return reply('error', 'No ProPresenter workspace database found.');
+  reply('working', 'Reading the Prayer Room library (read-only)…');
+  var f = dbCopy(db), out = DIR + '/library.json';
+  sh('sqlite3 -readonly -json ' + q(f) + ' ' + q("select name as title, author, content from presentation_search where path like 'Prayer Room/%' order by name") + ' > ' + q(out));
+  var n = sh('grep -o \'"title":\' ' + q(out) + ' | wc -l').trim();
+  if (!(+n > 0)) return reply('error', 'Couldn’t read the Prayer Room songs from the database.');
+  var res = sh('curl -s -m 120 --data-binary @' + q(out) + ' "https://ppng.io/' + CFG.topic + '-lib" | tail -1');
+  sh('rm -rf ' + q(DIR + '/dbcopy') + ' ' + q(out));
+  log('libsync: ' + n + ' songs; ' + res);
+  reply(/success/i.test(res) ? 'imported' : 'error', /success/i.test(res) ? 'Sent ' + n + ' Prayer Room songs to Song Spotter.' : 'Song Spotter wasn’t there to receive the library. Try Sync again.');
 }
 var T0 = 0;
 function lap(what) { var n = Date.now(); log('⏱ ' + what + ': ' + ((n - T0) / 1000).toFixed(1) + ' s'); T0 = n; }

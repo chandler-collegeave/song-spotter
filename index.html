@@ -203,7 +203,7 @@ body.gsc-overflow-hidden{overflow:auto!important}
   <div class="row"><strong class="grow" style="color:var(--ink);font-size:18px">Song library</strong><button id="libClose">Close</button></div>
   <p class="hint">Start each song with <code># Song Title</code>. Section labels on their own line in parentheses, like <code>(v1)</code> <code>(pc)</code> <code>(c)</code> <code>(b)</code>, show on the lyric sheet but are ignored for matching. The lyric sheet starts column 2 at the first <code>(c)</code> and column 3 at the first <code>(b)</code>; put <code>---</code> on its own line to choose the column breaks yourself. Anything above the first <code>#</code> is ignored. Saved in this browser; use Copy all to keep a backup.</p>
   <textarea id="libText" spellcheck="false"></textarea>
-  <div class="row"><span class="grow" id="libCount"></span><button id="libCopy">Copy all</button><button class="primary" id="libSave">Save library</button></div>
+  <div class="row"><span class="grow" id="libCount"></span><button id="libSync" title="Add every song in ProPresenter's Prayer Room library (through the VM)">Sync Prayer Room</button><button id="libCopy">Copy all</button><button class="primary" id="libSave">Save library</button></div>
   <div class="row" style="border-top:1px solid var(--line);padding-top:12px">
     <label for="cxIn" class="grow" style="color:var(--ink)">Google search engine ID (for automatic web search)</label>
   </div>
@@ -824,6 +824,31 @@ $('addGo').onclick=()=>{
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('addModal').classList.remove('open')});
 function countText(){const n=idx.songs.length,l=idx.songs.reduce((a,s)=>a+s.lineList.length,0);$('libCount').textContent=`${n} song${n===1?'':'s'}, ${l} lines`}
 $('libBtn').onclick=()=>{$('libText').value=libText;countText();$('drawer').classList.add('open')};
+// Pull every Prayer Room song (title, author, words) from the VM, from ProPresenter's search index.
+// Only adds songs Song Spotter doesn't have yet, so pasted or VM-imported songs with sections are kept.
+function wordsToLines(text,title){
+  let t=String(text||'').replace(/\s+/g,' ').trim();
+  if(title&&t.toLowerCase().startsWith(title.toLowerCase()))t=t.slice(title.length).trim();   // the index starts with the title
+  const w=t.split(' '),lines=[];for(let i=0;i<w.length;i+=7)lines.push(w.slice(i,i+7).join(' '));
+  return lines.join('\n');
+}
+$('libSync').onclick=async()=>{
+  if(!vmTopic){$('libCount').textContent='Add the VM link code first (below).';return}
+  const b=$('libSync');b.disabled=true;b.textContent='Syncing…';
+  try{
+    const recv=fetch('https://ppng.io/'+encodeURIComponent(vmTopic)+'-lib').then(r=>r.json());   // wait for the VM's answer
+    await new Promise(r=>setTimeout(r,500));
+    if(!await vmSend({cmd:'libsync'}))throw new Error('send');
+    const rows=await Promise.race([recv,new Promise((_,j)=>setTimeout(()=>j(new Error('timeout')),120000))]);
+    let added=0,kept=0;
+    rows.forEach(r=>{if(!r.title||!r.content)return;
+      if(idx.songs.some(s=>songKey(s.title)===songKey(r.title))){kept++;return}
+      saveSong(r.title,(r.author?['Author: '+r.author.replace(/\s+/g,' ').trim()]:[]).concat(['From the Prayer Room library']),wordsToLines(r.content,r.title));added++});
+    $('libText').value=libText;countText();render();
+    $('libCount').textContent=`Added ${added} song${added===1?'':'s'} from Prayer Room (${kept} already here). `+$('libCount').textContent;
+  }catch(e){$('libCount').textContent=e.message==='timeout'?'The VM didn’t send the library in 2 minutes. Is it on with the helper running?':'Sync failed. Check the VM link (Test VM link).'}
+  b.disabled=false;b.textContent='Sync Prayer Room';
+};
 $('libClose').onclick=()=>$('drawer').classList.remove('open');
 $('libSave').onclick=()=>{libText=$('libText').value;layoutCache=new Map();idx=buildIndex(parseLibrary(libText));current=null;curLine=null;locked=false;lastRanked=[];
   try{localStorage.setItem(KEY,libText)}catch(_){};countText();$('libSave').textContent='Saved ✓';setTimeout(()=>$('libSave').textContent='Save library',1500);evaluate()};
