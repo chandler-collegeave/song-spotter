@@ -469,7 +469,11 @@ function heardPhrase(){
 }
 function renderFind(){
   const ph=heardPhrase(),n=ph?ph.split(' ').length:0,top=lastRanked[0],second=lastRanked[1]||{score:0};
-  const matched=top&&top.score>=T_MIN&&top.score-second.score>=MARGIN;
+  let matched=top&&top.score>=T_MIN&&top.score-second.score>=MARGIN;
+  // Judge "no match" on the last couple of lines, not the whole 25 s window: otherwise the song before
+  // (or the locked song) keeps counting as a match for up to half a minute after he moves to something new.
+  const now=Date.now(),recent=finals.filter(x=>now-x.t<WINDOW_MS).slice(-12).map(x=>({w:x.w,t:now})).concat(interim.concat(typed).map(w=>({w,t:now})));
+  if(recent.length>=8){const rr=rank(idx,queryGrams(recent,now));matched=!!(rr[0]&&rr[0].score>=T_MIN)}
   if(n>=5&&!matched){if(!unmatchedSince)unmatchedSince=Date.now()}else unmatchedSince=0;
   const lost=unmatchedSince&&Date.now()-unmatchedSince>4000;   // 4 s of clear singing with no match
   $('find').hidden=n<4;
