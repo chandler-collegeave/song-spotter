@@ -465,11 +465,29 @@ function loadGoogle(){
   if(!cx||gReady||gLoading)return;gLoading=true;
   window.__gcse={parsetags:'explicit',callback:()=>{
     google.search.cse.element.render({div:'gres',tag:'searchresults-only',gname:'ss',attributes:{linkTarget:'_blank'}});
-    gReady=true;gLoading=false;setAutoState('ready');}};
+    gReady=true;gLoading=false;gLoadedAt=Date.now();setAutoState('ready');
+    // after a refresh caused by an expired search, run the search that failed
+    try{const q=sessionStorage.getItem('ss.rerun');if(q){sessionStorage.removeItem('ss.rerun');setTimeout(()=>autoSearch(q,true),500)}}catch(_){}}};
   const s=document.createElement('script');s.src='https://cse.google.com/cse.js?cx='+encodeURIComponent(cx);s.async=true;
   s.onerror=()=>{gLoading=false;setAutoState('couldn\'t load Google search (check the ID and internet)')};
   document.head.appendChild(s);
 }
+// Google's search box carries a sign-in token that expires after some hours; then every search answers
+// "Unauthorized access to internal API". A fresh page load gets a new token, so Song Spotter refreshes itself:
+// right away if that message shows (and re-runs the search), and quietly when it's idle and the box is old.
+let gLoadedAt=0;const G_MAX_AGE=3*3600e3;
+function refreshForGoogle(rerun){
+  try{sessionStorage.setItem('ss.wasListening',listening?'1':'');if(rerun)sessionStorage.setItem('ss.rerun',rerun);
+    sessionStorage.setItem('ss.refreshedAt',String(Date.now()))}catch(_){}
+  location.reload();
+}
+new MutationObserver(()=>{
+  if(!/unauthorized access to internal api/i.test($('gres').textContent||''))return;
+  let last=0;try{last=+sessionStorage.getItem('ss.refreshedAt')||0}catch(_){}
+  if(Date.now()-last<120e3){setAutoState('Google search is refusing requests. Reload the page in a minute.');return}  // don't loop
+  setAutoState('Google search expired. Refreshing…');refreshForGoogle(lastAutoQ);
+}).observe($('gres'),{childList:true,subtree:true,characterData:true});
+setInterval(()=>{if(gReady&&!listening&&Date.now()-gLoadedAt>G_MAX_AGE)refreshForGoogle()},60e3);
 function autoSearch(q,force){
   if(!cx){$('autoHint').textContent='To turn this on: open Library and paste your Google search engine ID at the bottom.';return}
   if(!gReady){loadGoogle();return}
@@ -731,6 +749,8 @@ function stop(){listening=false;setListen();stopMeter();try{rec&&rec.stop()}catc
 
 // ---------- UI ----------
 $('listenBtn').onclick=()=>listening?stop():start();
+// pick up listening again after an automatic refresh
+try{if(sessionStorage.getItem('ss.wasListening')==='1'){sessionStorage.removeItem('ss.wasListening');setTimeout(()=>{if(!listening)start()},800)}}catch(_){}
 // Typing searches live (short pause after each keystroke); Enter keeps the line and clears the box.
 let typeTimer=null;
 $('testIn').oninput=()=>{clearTimeout(typeTimer);typeTimer=setTimeout(()=>{typed=words($('testIn').value);evaluate()},250)};
