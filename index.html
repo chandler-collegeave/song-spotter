@@ -421,6 +421,7 @@ const $=id=>document.getElementById(id);
 const LEARN_KEY='songspotter.learned.v1';try{LEARNED=JSON.parse(localStorage.getItem(LEARN_KEY)||'{}')||{}}catch(_){LEARNED={}}
 let libText=SEED;try{const s=localStorage.getItem(KEY);if(s)libText=s}catch(_){}
 let idx=buildIndex(parseLibrary(libText));
+let switchVotes={id:null,n:0};
 let finals=[],interim=[],typed=[],current=null,curLine=null,lastHit=0,locked=false,pending={id:null,n:0},lastConf=0,lastRanked=[];
 
 function windowWords(now){
@@ -443,6 +444,16 @@ function evaluate(){
     }
     lastConf=current===top.song?Math.min(1,gap/12):0;
   }
+  // Locked, but the last few phrases clearly belong to a different song (he moved on): unlock and follow him.
+  if(locked&&current){
+    const recent=finals.filter(x=>now-x.t<10000).slice(-12).map(x=>({w:x.w,t:now})).concat(interim.map(w=>({w,t:now})));   // about the last two lines
+    const rr=recent.length>=5?rank(idx,queryGrams(recent,now)):[],t2=rr[0],cur2=(rr.find(x=>x.song===current)||{score:0}).score;
+    if(t2&&t2.song!==current&&t2.score>=T_MIN*1.5&&t2.score-cur2>=MARGIN*2){
+      switchVotes=switchVotes.id===t2.song.id?{id:t2.song.id,n:switchVotes.n+1}:{id:t2.song.id,n:1};
+      if(switchVotes.n>=2){const from=current.title;locked=false;current=t2.song;curLine=null;lastHit=now;pending={id:null,n:0};switchVotes={id:null,n:0};
+        hint(`Unlocked: he moved from “${from}” to “${current.title}”.`)}
+    }else switchVotes={id:null,n:0};
+  }else switchVotes={id:null,n:0};
   if(current){const r=ranked.find(x=>x.song===current);if(r)lastHit=locked?now:lastHit;
     const bl=bestLine(current,ws.slice(-10).map(x=>x.w));if(bl!==null)curLine=bl}
   render();
@@ -750,6 +761,8 @@ function learnPhrase(song,ws){
   const exact=ws.filter(w=>song.stems.has(stem(w))).length/ws.length;
   // too different = talking or prayer; all heard right = nothing to learn
   if(ok<0.25||strong<2||exact>=0.95)return false;
+  const r=rank(idx,queryGrams(ws.map(w=>({w,t:Date.now()})),Date.now())),mine=(r.find(x=>x.song===song)||{score:0}).score;
+  if(r[0]&&r[0].song!==song&&r[0].score>mine+MARGIN)return false;   // fits another song better: he may have moved on
   const heard=ws.join(' '),k=titleKey(song.title),list=LEARNED[k]||(LEARNED[k]=[]);
   if(list.some(p=>p.heard===heard))return false;
   list.push({heard,title:song.title,at:Date.now()});if(list.length>LEARN_MAX)list.splice(0,list.length-LEARN_MAX);
