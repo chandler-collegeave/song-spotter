@@ -18,7 +18,7 @@ var SE = Application('System Events');
 
 // ---------- small utilities ----------
 function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
-function sh(c) { try { return app.doShellScript(c); } catch (e) { return ''; } }
+function sh(c) { try { return app.doShellScript(c).replace(/\r/g, '\n'); } catch (e) { return ''; } }   // doShellScript uses \r between lines
 function readText(p) {
   var s = $.NSString.stringWithContentsOfFileEncodingError(p, $.NSUTF8StringEncoding, null);
   return (s && !s.isNil()) ? s.js : '';
