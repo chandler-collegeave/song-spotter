@@ -138,7 +138,7 @@
       remapUuids([c], map);
       var idNode = find(c.kids, 1), idMsg = idNode && idNode.kids ? find(idNode.kids, 1) : idNode;
       textBoxes(c).forEach(function (bx) {
-        var text = { Left: pg.left, Middle: pg.middle, Right: pg.right, Title: song.title }[bx.slot];
+        var text = { Left: pg.left, Middle: pg.middle, Right: pg.right, Title: String(song.title || '').toLocaleUpperCase('en-US') }[bx.slot];   // on-slide title is always ALL CAPS (house style); the song's name keeps SongSelect's casing
         if (text != null) bx.node.data = strToBytes(setRtf(bytesToStr(bx.node.data), text));
       });
       cues.push(c);
