@@ -292,6 +292,22 @@ function searchIn(p, field, srcIndex, title, waitSecs, srcs, nRows) {
   var rows = waitFor(function () { var r = firstRows(cont, nRows || 3); return r.length ? r : null; }, waitSecs);
   return { rows: rows || [], placeholder: placeholder(field), srcs: srcs, cont: cont };
 }
+// Read result rows one at a time and stop at the first clear winner (reading each row through accessibility
+// is the slow part, so don't read ten when the first one is right).
+function scanRows(rows, req, filter) {
+  var texts = [], best = -1, bestS = -99, tie = false;
+  for (var i = 0; i < rows.length; i++) {
+    var t = rowTexts(rows[i]); texts.push(t);
+    var tt = filter ? filter(t) : t, sc = rowScore(tt, req);
+    if (sc > bestS) { bestS = sc; best = i; tie = false; } else if (sc === bestS && sc >= 0) tie = true;
+    var strong = sc >= 10 && (!(req.artist.length || (req.artistAll || []).length) || sc >= 13 || tt.length < 2);
+    if (strong) return { idx: i, texts: texts };            // exact title (and the artist agrees, when we know it)
+  }
+  if (bestS < 5) return { idx: -1, texts: texts };
+  if (tie && bestS < 10) return { idx: -2, texts: texts };
+  return { idx: best, texts: texts };
+}
+function firstRowText(cont) { var r = firstRows(cont, 1); return r.length ? rowTexts(r[0]).join(' ') : ''; }
 function importWindow(p) { try { var w = p.windows.byName('Import'); return w.exists() ? w : null; } catch (e) { return null; } }
 
 function importSong(title, hint, heard) {
@@ -320,10 +336,10 @@ function importSong(title, hint, heard) {
   var baseTitle = title.replace(/\s*[(\[][^)\]]*[)\]]/g, '').trim() || title;
   var lib = searchIn(p, field, 0, baseTitle, 3, null, 6);
   if (lib.error) { inspect('search', field); SE.keyCode(53); return reply('calibrate', 'Couldn’t find the search sources on the VM. Add “' + title + '” by hand; the helper saved a UI map.'); }
-  var libTexts = lib.rows.map(rowTexts);
-  log('library rows: ' + libTexts.map(function (t) { return '[' + t.join(' · ') + ']'; }).join(' '));
-  var libOk = libTexts.map(function (t) { return t.length < 2 || /prayer\s*room/i.test(t.slice(1).join(' ')) ? [t[0]] : []; });
-  var k = bestRow(libOk, req);
+  var onlyPrayerRoom = function (t) { t = splitRow(t); return t.length < 2 || /prayer\s*room/i.test(t.slice(1).join(' ')) ? [t[0]] : []; };
+  var libScan = scanRows(lib.rows, { title: req.title, artist: [] }, onlyPrayerRoom);
+  var libTexts = libScan.texts, libOk = libTexts.map(onlyPrayerRoom), k = libScan.idx;
+  log('library rows: ' + libTexts.map(function (t) { return '[' + t.join(' · ') + ']'; }).join(' ') + ' → ' + k);
   if (k === -2) {
     SE.keyCode(53);
     var names = libOk.filter(function (t) { return rowScore(t, req) >= 5; }).map(function (t) { return t[0]; });
@@ -354,6 +370,7 @@ function importSong(title, hint, heard) {
   if (baseTitle !== plain) queries.push(baseTitle);
   var picked = '', pickIdx = -1, pickRow = null, seenTexts = [], readable = false;
   for (var qi = 0; qi < queries.length && pickIdx < 0; qi++) {
+    var before = qi === 0 ? '' : firstRowText(lib.cont);
     typeIn(field, lib.srcs, 1, queries[qi]);
     if (qi === 0) {
       var ph = placeholder(field);
@@ -362,14 +379,17 @@ function importSong(title, hint, heard) {
         return reply('calibrate', 'Couldn’t switch the VM’s search to SongSelect (it shows “' + ph + '”). Import “' + title + '” by hand.');
       }
     }
-    delay(3);                                                    // SongSelect results come from the internet
-    var ssRows = waitFor(function () { var r = firstRows(lib.cont, 10); return r.length ? r : null; }, 4) || [];
-    var ssTexts = ssRows.map(rowTexts);
-    log('songselect “' + queries[qi] + '”: ' + ssTexts.map(function (t) { return '[' + t.join(' · ') + ']'; }).join(' '));
+    // SongSelect results come from the internet: wait until the list shows results for this query, not a fixed 3 s
+    var t0 = Date.now();
+    waitFor(function () { var f = firstRowText(lib.cont); return f && f !== before ? f : null; }, 6);
+    delay(0.6);                                                  // let the rest of the list fill in
+    var ssRows = firstRows(lib.cont, 10);
+    var sc2 = scanRows(ssRows, req), ssTexts = sc2.texts;
+    log('songselect “' + queries[qi] + '” (' + ((Date.now() - t0) / 1000).toFixed(1) + ' s): ' + ssTexts.map(function (t) { return '[' + t.join(' · ') + ']'; }).join(' ') + ' → ' + sc2.idx);
     if (!ssTexts.some(function (t) { return t.length; })) continue;
     readable = true; seenTexts = seenTexts.concat(ssTexts);
-    var k2 = bestRow(ssTexts, req);
-    if (k2 === -2) { k2 = 0; for (var j = 0; j < ssTexts.length; j++) if (rowScore(ssTexts[j], req) >= 8) { k2 = j; break; } if (rowScore(ssTexts[k2], req) < 5) k2 = -1; }
+    var k2 = sc2.idx;
+    if (k2 === -2) { k2 = -1; for (var j = 0; j < ssTexts.length; j++) if (rowScore(ssTexts[j], req) >= 8) { k2 = j; break; } }
     if (k2 >= 0) { pickIdx = k2; pickRow = ssRows[k2]; picked = ssTexts[k2].join(' – '); }
   }
   if (pickIdx < 0) {
@@ -458,17 +478,38 @@ function exportCurrentAsBundle(p) {
   sh('touch ' + q(DIR + '/.export-stamp'));
   // open the containing submenu path by clicking the item (System Events handles nested items)
   try { hit.click(); } catch (e) { return { error: 'Couldn’t click ' + attr(hit, 'name') }; }
-  delay(1.5);
-  SE.keyCode(36);                                                  // Export (default button) in the save panel
-  delay(1);
-  try {                                                            // "already exists — Replace?" confirmation
-    var rep = findReplace(p); if (rep) { rep.click(); delay(0.8); }
-  } catch (e) {}
+  // Wait for the save panel itself (it can take several seconds on the VM), then click its Export button.
+  // Pressing Return after a fixed pause missed it when the panel was slow, leaving the panel stuck open.
+  var exp = waitFor(function () { return dialogButton(p, /^(export|save)$/i); }, 10);
+  if (!exp) { SE.keyCode(53); return { error: 'The export window didn’t open.' }; }
+  delay(0.3);
+  try { exp.click(); } catch (e) { SE.keyCode(36); }
+  // "already exists — Replace?" confirmation, if it shows
+  var rep = waitFor(function () { return dialogButton(p, /^replace$/i); }, 2);
+  if (rep) { try { rep.click(); } catch (e) { SE.keyCode(36); } }
   var f = waitFor(function () {
     var r = sh('find ' + q(HOME + '/Documents') + ' ' + q(HOME + '/Desktop') + ' -maxdepth 1 -iname "*.probundle" -newer ' + q(DIR + '/.export-stamp') + ' 2>/dev/null | head -1');
     return r || null;
   }, 12);
   return f ? { file: f } : { error: 'The exported bundle never appeared in Documents.' };
+}
+// A button in a dialog or sheet: looks only at sheets/dialog windows and their first few levels (fast),
+// never the main ProPresenter window's contents.
+function dialogButton(p, re) {
+  var found = null;
+  try {
+    p.windows().forEach(function (w) {
+      if (found) return;
+      var roots = [];
+      try { roots = w.sheets(); } catch (e) {}
+      roots.push(w);                                     // the panel can also be its own window; the walk is capped, so this stays fast
+      roots.forEach(function (r) {
+        if (found) return;
+        walk(r, 4, 150).forEach(function (e) { if (!found && attr(e, 'role') === 'AXButton' && re.test((attr(e, 'name') || attr(e, 'title')).trim())) found = e; });
+      });
+    });
+  } catch (e) {}
+  return found;
 }
 function findReplace(p) {
   var found = null;
