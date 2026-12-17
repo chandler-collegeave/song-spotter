@@ -114,6 +114,7 @@ function handle(c) {
   if (c.cmd === 'import') return importSong(String(c.title || '').trim(), String(c.hint || ''), String(c.heard || ''));
   if (c.cmd === 'inspect') return inspect();
   if (c.cmd === 'dbinfo') return dbInfo();
+  if (c.cmd === 'update') return selfUpdate();
   reply('error', 'This VM helper doesn’t know “' + c.cmd + '” yet. Re-run the install command on the VM to update it.');
 }
 
@@ -554,6 +555,21 @@ function sendSongToSpotter(title, res) {
     }
     log('sent “' + title + '” to Song Spotter (' + total + ' part' + (total > 1 ? 's' : '') + ')');
   } catch (e) { log('send to Song Spotter failed: ' + e); }
+}
+// Update in place: download the latest helper and formatter from this project's own site (fixed address,
+// nothing else), check they parse, then load them over the running code. Saves re-running the installer.
+function selfUpdate() {
+  var base = 'https://chandler-collegeave.github.io/song-spotter';
+  sh('cd ' + q(DIR) + ' && curl -fsSL "' + base + '/vm/helper.js?' + Date.now() + '" -o helper.new.js && curl -fsSL "' + base + '/pro-stencil.js?' + Date.now() + '" -o pro-stencil.new.js');
+  var h = readText(DIR + '/helper.new.js'), st = readText(DIR + '/pro-stencil.new.js');
+  if (h.length < 1000 || st.length < 1000) return reply('error', 'Update failed: couldn’t download the new helper.');
+  try { new Function(h); new Function(st); } catch (e) { return reply('error', 'Update failed: the download didn’t check out (' + e.message + ').'); }
+  sh('cd ' + q(DIR) + ' && mv -f helper.new.js helper.js && mv -f pro-stencil.new.js pro-stencil.js');
+  var keep = { CFG: CFG, pos: pos, queue: queue, last: lastListenerCheck };
+  (0, eval)(h);                                     // new functions replace the running ones…
+  CFG = keep.CFG; pos = keep.pos; queue = keep.queue; lastListenerCheck = keep.last; busy = true;   // …but keep the running state
+  (0, eval)(st);
+  reply('updated', 'VM helper updated.');
 }
 // ---------- ProPresenter library database: READ-ONLY ----------
 // Never opened in place: the database (and its -wal/-shm journal) is copied to a temp folder and the copy is read.
