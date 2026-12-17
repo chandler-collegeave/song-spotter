@@ -323,6 +323,8 @@ function importSong(title, hint, heard) {
 
   // "Artist – Title" from a web result: search with the title part
   var dash = title.match(/^(.+?)\s+[–—-]\s+(.+)$/);
+  // Brackets that describe a recording, not the song ("Noel (Live)", "(Acoustic)", "(feat. …)") aren't in SongSelect's title
+  title = title.replace(/\s*[(\[](?:live|acoustic|radio (?:edit|version)|single version|official[^)\]]*|lyrics?[^)\]]*|audio|video|feat\.?[^)\]]*|ft\.?[^)\]]*|featuring[^)\]]*|with [^)\]]*|remix|reprise|spontaneous|piano version|studio version|demo)[)\]]/gi, '').trim() || title;
   var typedArtist = '';
   if (dash) { typedArtist = dash[1]; hint = dash[1] + ' ' + hint; title = dash[2].trim(); }
   // artist: words from the result title (first line); artistAll also counts the web snippet, for scoring only
@@ -450,7 +452,7 @@ function choosePopup(win, pred, value, which) {
   log('import window popups: ' + pops.map(function (p) { return attr(p, 'value'); }).join(' | '));
   if (pops.length < 2) return false;
   var pop = pops[pops.length - (which === 'library' ? 2 : 1)], items = [], names = [];
-  try { pop.click(); delay(0.7); items = openMenuItems(pop); names = items.map(function (it) { return attr(it, 'name') || attr(it, 'title'); }); } catch (e) {}
+  try { pop.click(); delay(0.45); items = openMenuItems(pop); names = items.map(function (it) { return attr(it, 'name') || attr(it, 'title'); }); } catch (e) {}
   log('popup ' + which + ' menu: ' + names.join(' / '));
   if (!names.length || !pred(names)) { try { SE.keyCode(53); delay(0.3); } catch (e) {} return { pop: pop, value: attr(pop, 'value'), missing: true, items: names }; }
   var idx = -1; names.forEach(function (n, k) { if (idx < 0 && want.test(String(n || '').trim())) idx = k; });
@@ -471,10 +473,24 @@ function menuItemsDeep(menu, depth) {
   return out;
 }
 function exportCurrentAsBundle(p) {
-  var file = p.menuBars[0].menuBarItems.byName('File').menus[0];
-  var items = menuItemsDeep(file, 2), hit = null, names = [];
-  items.forEach(function (it) { var n = attr(it, 'name'); if (n) names.push(n); if (!hit && /bundle/i.test(n) && attr(it, 'enabled') !== 'false') hit = it; });
-  if (!hit) { log('File menu items: ' + names.join(' | ')); return { error: 'No “Export as Bundle” in the File menu (logged its items).' }; }
+  var file = p.menuBars[0].menuBarItems.byName('File').menus[0], hit = null;
+  // Fast path: the menu item found last time (reading the whole File menu through accessibility takes seconds)
+  var cached = readText(DIR + '/export-menu.txt').trim().split('\n').filter(Boolean);
+  try {
+    if (cached.length === 1) hit = file.menuItems.byName(cached[0]);
+    if (cached.length === 2) hit = file.menuItems.byName(cached[0]).menus[0].menuItems.byName(cached[1]);
+    if (hit && !hit.exists()) hit = null;
+  } catch (e) { hit = null; }
+  if (!hit) {
+    var names = [], parentName = '';
+    file.menuItems().forEach(function (it) {
+      var n = attr(it, 'name'); if (n) names.push(n);
+      if (hit) return;
+      if (/bundle/i.test(n)) { hit = it; writeText(DIR + '/export-menu.txt', n); return; }
+      try { if (it.menus.length) it.menus[0].menuItems().forEach(function (sub) { var sn = attr(sub, 'name'); if (!hit && /bundle/i.test(sn)) { hit = sub; writeText(DIR + '/export-menu.txt', n + '\n' + sn); } }); } catch (e) {}
+    });
+    if (!hit) { log('File menu items: ' + names.join(' | ')); return { error: 'No “Export as Bundle” in the File menu (logged its items).' }; }
+  }
   sh('touch ' + q(DIR + '/.export-stamp'));
   // open the containing submenu path by clicking the item (System Events handles nested items)
   try { hit.click(); } catch (e) { return { error: 'Couldn’t click ' + attr(hit, 'name') }; }
@@ -521,9 +537,12 @@ function loadStencil() {
   try { (0, eval)(readText(DIR + '/pro-stencil.js')); } catch (e) { log('stencil load error ' + e); }
   return typeof ProStencil !== 'undefined';
 }
+var T0 = 0;
+function lap(what) { var n = Date.now(); log('⏱ ' + what + ': ' + ((n - T0) / 1000).toFixed(1) + ' s'); T0 = n; }
 function formatAndImport(p, title, req) {
+  T0 = Date.now();
   if (!loadStencil()) return reply('error', 'Imported, but the formatter didn’t load. The raw song is in the VM Imports library; format it by hand.');
-  var ex = exportCurrentAsBundle(p);
+  var ex = exportCurrentAsBundle(p); lap('export');
   if (ex.error) return reply('error', 'Imported to the VM Imports library, but formatting failed: ' + ex.error);
   var res, b64;
   try {
@@ -548,7 +567,7 @@ function formatAndImport(p, title, req) {
   if (ssTitle && ssTitle !== title) {
     try { res = ProStencil.formatBundle(ProStencil.b64ToBytes(b64), ssTitle); title = ssTitle; } catch (e) { log('retitle failed ' + e); }
   }
-  var outDir = DIR + '/out'; sh('mkdir -p ' + q(outDir));
+  lap('read + format'); var outDir = DIR + '/out'; sh('mkdir -p ' + q(outDir));
   var safe = title.replace(/[\/:*?"<>|\\]/g, '').trim() || 'Song';
   var outFile = outDir + '/' + safe + '.pro';
   writeText(DIR + '/out.b64', ProStencil.bytesToB64(res.bytes));
@@ -558,10 +577,12 @@ function formatAndImport(p, title, req) {
   Application('ProPresenter').activate(); delay(0.5);
   sh('open -a ProPresenter ' + q(outFile));
   var win = waitFor(function () {
-    var w = null;
+    var w = importWindow(p); if (w) return w;                      // fast: the window is called "Import"
+    w = null;
     try { p.windows().forEach(function (x) { if (!w && walkPruned(x, 6, 150).els.some(function (e) { return attr(e, 'role') === 'AXPopUpButton'; }) && /import/i.test(attr(x, 'name') + ' ' + attr(x, 'title'))) w = x; }); } catch (e) {}
     return w;
   }, 8);
+  lap('open finished file');
   if (win) {
     // The finished sheet must land in the Prayer Room library. If that can't be confirmed, cancel rather than guess.
     var libSel = choosePopup(win, isLibraryMenu, 'Prayer Room', 'library');
@@ -576,7 +597,8 @@ function formatAndImport(p, title, req) {
     var btn = null;
     walkPruned(win, 6, 150).els.forEach(function (e) { if (!btn && attr(e, 'role') === 'AXButton' && /^(import|ok|continue)$/i.test(attr(e, 'name') || attr(e, 'title'))) btn = e; });
     try { btn ? btn.click() : SE.keyCode(36); } catch (e) { SE.keyCode(36); }
-    delay(2);
+    delay(1);
+    lap('import into Prayer Room');
     return reply('imported', '“' + title + '” is ready under From VM: ' + res.pages + ' slide' + (res.pages > 1 ? 's' : '') + ' in the Prayer Room layout.', { title: title });
   }
   reply('error', 'Formatted “' + title + '” but ProPresenter didn’t show an Import window. The finished file is at ~/SongSpotterHelper/out/' + safe + '.pro; drag it into Prayer Room.');
