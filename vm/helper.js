@@ -114,6 +114,7 @@ function handle(c) {
   if (c.cmd === 'import') return importSong(String(c.title || '').trim(), String(c.hint || ''), String(c.heard || ''));
   if (c.cmd === 'inspect') return inspect();
   if (c.cmd === 'dbinfo') return dbInfo();
+  reply('error', 'This VM helper doesn’t know “' + c.cmd + '” yet. Re-run the install command on the VM to update it.');
 }
 
 // ---------- library check (file names in the Prayer Room library folder) ----------
