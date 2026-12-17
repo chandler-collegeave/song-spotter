@@ -622,6 +622,9 @@ function dbPeek() {
   out.push('libraries: ' + sql(f, "select substr(core_path,1,instr(core_path,'/')) || ' ' || count(*) from workspace_streams group by substr(core_path,1,instr(core_path,'/'))").replace(/\n/g, ' | '));
   out.push('heads: ' + sql(f, "select kind || ' ' || byte_count || ' ' || hex(substr(snapshot,1,12)) from workspace_streams where snapshot is not null and length(snapshot) > 100 limit 8").replace(/\n/g, ' | '));
   out.push('search paths: ' + sql(f, "select path || ' / ' || name from presentation_search limit 6").replace(/\n/g, ' | '));
+  // shape of the search text, as numbers only (no words): lines, characters, and whether group names appear
+  out.push('content shape: ' + sql(f, "select length(content) || ' chars, ' || (length(content)-length(replace(content,char(10),''))) || ' newlines, ' || (length(content)-length(replace(content,char(13),''))) || ' CRs, verse=' || (instr(lower(content),'verse')>0) || ' chorus=' || (instr(lower(content),'chorus')>0) || ' title-in-content=' || (instr(lower(content),lower(name))>0) from presentation_search where path like 'Prayer Room/%' limit 8").replace(/\n/g, ' | '));
+  out.push('counts: ' + sql(f, "select count(*), sum(length(content)>0), sum(length(content)>200), max(length(content)) from presentation_search where path like 'Prayer Room/%'"));
   out.push('search libs: ' + sql(f, "select substr(path,1,instr(path,'/')) || ' ' || count(*) from presentation_search group by 1").replace(/\n/g, ' | '));
   sendLong('dbinfo', out.join('\n'));
   reply('inspected', 'Sent where songs live in the database (no lyrics).');
