@@ -95,6 +95,10 @@ code{background:#22262b;padding:1px 5px;border-radius:5px}
 .heard{font-size:20px;line-height:1.45;min-height:90px;color:var(--dim);overflow-wrap:anywhere}
 .heard em{color:var(--ink);font-style:normal}
 .test{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.learnlist{max-height:200px;overflow:auto;font-size:13px}
+.lrn{display:flex;gap:8px;align-items:center;padding:3px 0;border-bottom:1px solid var(--line)}
+.lrn b{flex:0 0 32%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lrn span{flex:1;color:var(--mut,#9aa)}
+.lrn button{padding:0 8px}
 .test input{flex:1 1 220px;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
 .hint{color:var(--dim);font-size:13px;margin:8px 0 0}
 .warn{color:#ffb4ad}
@@ -109,7 +113,7 @@ code{background:#22262b;padding:1px 5px;border-radius:5px}
 <div class="grid">
   <div class="card"><h2>Top matches · click one to lock it</h2>
     <div id="cands"><p class="hint">No matches yet.</p></div>
-    <div class="test"><button id="autoBtn">Back to auto</button></div>
+    <div class="test"><button id="lockBtn" title="This is the right song: lock it, and learn how the mic hears it" hidden>🔒 Lock this song</button><button id="autoBtn" hidden>Back to auto</button></div>
   </div>
   <div class="card"><h2>Heard in the last 25 seconds</h2>
     <div class="heard" id="heard">…</div>
@@ -204,6 +208,9 @@ body.gsc-overflow-hidden{overflow:auto!important}
   <p class="hint">Start each song with <code># Song Title</code>. Section labels on their own line in parentheses, like <code>(v1)</code> <code>(pc)</code> <code>(c)</code> <code>(b)</code>, show on the lyric sheet but are ignored for matching. The lyric sheet starts column 2 at the first <code>(c)</code> and column 3 at the first <code>(b)</code>; put <code>---</code> on its own line to choose the column breaks yourself. Anything above the first <code>#</code> is ignored. Saved in this browser; use Copy all to keep a backup.</p>
   <textarea id="libText" spellcheck="false"></textarea>
   <div class="row"><span class="grow" id="libCount"></span><button id="libSync" title="Add every song in ProPresenter's Prayer Room library (through the VM)">Sync Prayer Room</button><button id="libCopy">Copy all</button><button class="primary" id="libSave">Save library</button></div>
+  <div class="row" style="border-top:1px solid var(--line);padding-top:12px"><strong class="grow" style="color:var(--ink)">Learned from the mic</strong><button id="learnClear">Forget all</button></div>
+  <p class="hint" id="learnCount"></p>
+  <div id="learnList" class="learnlist"></div>
   <div class="row" style="border-top:1px solid var(--line);padding-top:12px">
     <label for="cxIn" class="grow" style="color:var(--ink)">Google search engine ID (for automatic web search)</label>
   </div>
@@ -290,6 +297,10 @@ function features(raw){   // -> [{k, i, n}] ; i = first word index, n = words sp
 }
 const kindOf=k=>k.slice(0,k.indexOf(':'));
 function gramSet(ws){return features(ws).map(f=>f.k)}
+// Phrases learned from the mic: how speech recognition actually heard each song (see "Learning" below).
+// They count as extra evidence for that song only; they are never shown as lyrics.
+let LEARNED={};
+const titleKey=t=>String(t).toLowerCase().replace(/[^a-z0-9]/g,'');
 function buildIndex(songs){
   const df=new Map();
   songs.forEach((s,id)=>{
@@ -297,6 +308,8 @@ function buildIndex(songs){
     s.sections.forEach(sec=>sec.lines.forEach(t=>s.lineList.push({text:t,label:sec.label,w:words(t)})));
     s.lineList.forEach(l=>l.g=new Set(gramSet(l.w)));
     s.g=new Set(gramSet(s.lineList.flatMap(l=>l.w)));   // grams also run across line breaks
+    (LEARNED[titleKey(s.title)]||[]).forEach(p=>gramSet(words(p.heard)).forEach(g=>s.g.add(g)));
+    s.stems=new Set(s.lineList.flatMap(l=>l.w.map(stem)));s.sounds=new Set(s.lineList.flatMap(l=>l.w.map(sound)));
     s.g.forEach(g=>df.set(g,(df.get(g)||0)+1));
   });
   return {songs,df,N:songs.length};
@@ -405,6 +418,7 @@ How precious did that grace appear
 The hour I first believed
 `;
 const $=id=>document.getElementById(id);
+const LEARN_KEY='songspotter.learned.v1';try{LEARNED=JSON.parse(localStorage.getItem(LEARN_KEY)||'{}')||{}}catch(_){LEARNED={}}
 let libText=SEED;try{const s=localStorage.getItem(KEY);if(s)libText=s}catch(_){}
 let idx=buildIndex(parseLibrary(libText));
 let finals=[],interim=[],typed=[],current=null,curLine=null,lastHit=0,locked=false,pending={id:null,n:0},lastConf=0,lastRanked=[];
@@ -586,6 +600,7 @@ function render(){
   $('sect').textContent=l?sectionName(l.label):'';
   $('lineText').textContent=l?'“'+l.text+'”':'';
   $('lockText').textContent=locked?'🔒 Locked':'';
+  $('lockBtn').hidden=!current||locked;$('autoBtn').hidden=!locked;
   const top=lastRanked.slice(0,3),max=top[0]?top[0].score:1;
   $('cands').innerHTML=top.length?top.map(r=>`<button class="cand${r.song===current?' cur':''}" data-id="${r.song.id}"><b>${esc(r.song.title)}</b><span class="b2"><i style="width:${Math.round(r.score/max*100)}%"></i></span><small>${r.score.toFixed(1)}</small></button>`).join(''):'<p class="hint">No matches yet.</p>';
   const now=Date.now();
@@ -721,7 +736,44 @@ setInterval(()=>{if(current&&!locked){const s=Math.round((Date.now()-lastHit)/10
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,listening=false;
 function hint(msg,warn){const h=$('micHint');h.textContent=msg;h.classList.toggle('warn',!!warn)}
 function setListen(){$('dot').classList.toggle('on',listening);$('statusText').textContent=listening?'Listening':'Not listening';$('listenBtn').textContent=listening?'Stop listening':'Start listening'}
-function addFinal(text){const now=Date.now();words(text).forEach(w=>finals.push({w,t:now}))}
+function addFinal(text,fromMic){const now=Date.now(),ws=words(text);ws.forEach(w=>finals.push({w,t:now,mic:!!fromMic}));
+  if(fromMic&&locked&&current)learnPhrase(current,ws)}
+// ---------- Learning: how the mic hears each song ----------
+// When you've told Song Spotter the song (clicked a match, pressed Lock, or added it), what the mic hears is
+// compared with that song's words. A phrase that is mostly this song but partly misheard ("amazing gray so sweet")
+// is saved for that song, so the same mishearing matches straight away next time.
+const LEARN_MAX=60;
+function learnPhrase(song,ws){
+  if(!song||ws.length<4)return false;
+  const hit=w=>song.stems.has(stem(w))||song.sounds.has(sound(w));
+  const ok=ws.filter(hit).length/ws.length,strong=ws.filter(w=>!STOP.has(w)&&hit(w)).length;
+  const exact=ws.filter(w=>song.stems.has(stem(w))).length/ws.length;
+  // too different = talking or prayer; all heard right = nothing to learn
+  if(ok<0.25||strong<2||exact>=0.95)return false;
+  const heard=ws.join(' '),k=titleKey(song.title),list=LEARNED[k]||(LEARNED[k]=[]);
+  if(list.some(p=>p.heard===heard))return false;
+  list.push({heard,title:song.title,at:Date.now()});if(list.length>LEARN_MAX)list.splice(0,list.length-LEARN_MAX);
+  saveLearned();return true;
+}
+let relearnTimer=null;
+function saveLearned(){
+  try{localStorage.setItem(LEARN_KEY,JSON.stringify(LEARNED))}catch(_){}
+  clearTimeout(relearnTimer);relearnTimer=setTimeout(()=>{const t=current&&current.title;idx=buildIndex(parseLibrary(libText));
+    if(t)current=idx.songs.find(s=>titleKey(s.title)===titleKey(t))||current;renderLearned()},3000);
+}
+// Telling it the song also teaches it from what was just heard (the last 25 s of mic words, phrase by phrase)
+function learnFromWindow(song){
+  const now=Date.now(),groups=new Map();
+  finals.filter(x=>x.mic&&now-x.t<WINDOW_MS).forEach(x=>{if(!groups.has(x.t))groups.set(x.t,[]);groups.get(x.t).push(x.w)});
+  let n=0;groups.forEach(ws=>{if(learnPhrase(song,ws))n++});
+  if(n)hint(`Learned ${n} phrase${n>1?'s':''} for “${song.title}” from what the mic heard.`);
+}
+function renderLearned(){
+  const box=$('learnList');if(!box)return;
+  const all=Object.values(LEARNED).flat().sort((a,b)=>b.at-a.at);
+  $('learnCount').textContent=all.length?`${all.length} learned phrase${all.length>1?'s':''}`:'Nothing learned yet. Lock a song while it is being sung and Song Spotter learns how the mic hears it.';
+  box.innerHTML=all.slice(0,200).map(p=>`<div class="lrn"><b>${esc(p.title)}</b><span>“${esc(p.heard)}”</span><button data-k="${esc(titleKey(p.title))}" data-h="${esc(p.heard)}" title="Forget this">×</button></div>`).join('');
+}
 // ---------- Input meter (diagnostics): shows which input Chrome hears and its level ----------
 let meter=null,lastResultAt=0,startedAt=0;
 async function startMeter(){
@@ -756,7 +808,7 @@ function start(){
   rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang='en-US';
   rec.onaudiostart=()=>{$('statusText').textContent='Listening'};
   rec.onspeechstart=()=>{$('statusText').textContent='Listening · hearing speech'};
-  rec.onresult=e=>{lastResultAt=Date.now();let im='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)addFinal(r[0].transcript);else im+=r[0].transcript+' '}interim=words(im);hint('Hearing words ✓');evaluate()};
+  rec.onresult=e=>{lastResultAt=Date.now();let im='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)addFinal(r[0].transcript,true);else im+=r[0].transcript+' '}interim=words(im);hint('Hearing words ✓');evaluate()};
   rec.onerror=e=>{const m={
       'not-allowed':'Microphone blocked. Click the mic icon at the right of Chrome\'s address bar → Always allow, then press Start listening.',
       'service-not-allowed':'Chrome\'s speech service is blocked on this computer. Make sure you are using Google Chrome (not another browser) and are signed in to the Mac normally.',
@@ -779,7 +831,8 @@ let typeTimer=null;
 $('testIn').oninput=()=>{clearTimeout(typeTimer);typeTimer=setTimeout(()=>{typed=words($('testIn').value);evaluate()},250)};
 $('testForm').onsubmit=e=>{e.preventDefault();clearTimeout(typeTimer);typed=[];addFinal($('testIn').value);$('testIn').value='';evaluate()};
 $('clearBtn').onclick=()=>{finals=[];interim=[];typed=[];$('testIn').value='';current=null;curLine=null;locked=false;lastRanked=[];lastConf=0;render()};
-$('cands').onclick=e=>{const b=e.target.closest('.cand');if(!b)return;current=idx.songs[+b.dataset.id];locked=true;curLine=null;evaluate()};
+$('cands').onclick=e=>{const b=e.target.closest('.cand');if(!b)return;current=idx.songs[+b.dataset.id];locked=true;curLine=null;learnFromWindow(current);evaluate()};
+$('lockBtn').onclick=()=>{if(!current)return;locked=true;learnFromWindow(current);evaluate()};
 $('autoBtn').onclick=()=>{locked=false;evaluate()};
 $('lyricsBtn').onclick=()=>{$('sheet').classList.add('open');renderSheet()};
 $('sheetClose').onclick=()=>$('sheet').classList.remove('open');
@@ -818,12 +871,13 @@ $('addGo').onclick=()=>{
   if(!title||!body){$('addInfo').textContent='Add a title and some lyrics first.';return}
   saveSong(title,addCredits,body);const key=songKey;
   current=idx.songs.find(s=>key(s.title)===key(title))||null;locked=true;curLine=null;lastRanked=[];
+  if(current)learnFromWindow(current);
   $('addModal').classList.remove('open');render();
   hint(`Added “${title}”. Press C to copy it into ProPresenter, or Show lyrics to see the sheet.`);
 };
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('addModal').classList.remove('open')});
 function countText(){const n=idx.songs.length,l=idx.songs.reduce((a,s)=>a+s.lineList.length,0);$('libCount').textContent=`${n} song${n===1?'':'s'}, ${l} lines`}
-$('libBtn').onclick=()=>{$('libText').value=libText;countText();$('drawer').classList.add('open')};
+$('libBtn').onclick=()=>{$('libText').value=libText;countText();renderLearned();$('drawer').classList.add('open')};
 // Pull every Prayer Room song (title, author, words) from the VM, from ProPresenter's search index.
 // Only adds songs Song Spotter doesn't have yet, so pasted or VM-imported songs with sections are kept.
 function wordsToLines(text,title){
@@ -849,6 +903,9 @@ $('libSync').onclick=async()=>{
   }catch(e){$('libCount').textContent=e.message==='timeout'?'The VM didn’t send the library in 2 minutes. Is it on with the helper running?':'Sync failed. Check the VM link (Test VM link).'}
   b.disabled=false;b.textContent='Sync Prayer Room';
 };
+$('learnList').onclick=e=>{const b=e.target.closest('button');if(!b)return;const l=LEARNED[b.dataset.k]||[];
+  LEARNED[b.dataset.k]=l.filter(p=>p.heard!==b.dataset.h);if(!LEARNED[b.dataset.k].length)delete LEARNED[b.dataset.k];saveLearned();renderLearned()};
+$('learnClear').onclick=()=>{if(!confirm('Forget everything Song Spotter learned from the mic?'))return;LEARNED={};saveLearned();renderLearned()};
 $('libClose').onclick=()=>$('drawer').classList.remove('open');
 $('libSave').onclick=()=>{libText=$('libText').value;layoutCache=new Map();idx=buildIndex(parseLibrary(libText));current=null;curLine=null;locked=false;lastRanked=[];
   try{localStorage.setItem(KEY,libText)}catch(_){};countText();$('libSave').textContent='Saved ✓';setTimeout(()=>$('libSave').textContent='Save library',1500);evaluate()};
