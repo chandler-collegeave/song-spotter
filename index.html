@@ -510,12 +510,28 @@ $('cxSave').onclick=()=>{cx=$('cxIn').value.trim();try{localStorage.setItem(CX_K
 const VM_KEY='songspotter.vm';let vmTopic='';try{vmTopic=localStorage.getItem(VM_KEY)||''}catch(_){}
 let vmES=null,vmLastAt=0;
 function vmSay(t,cls){const s=$('vmStatus');s.hidden=!t;s.textContent=t||'';s.className='hint '+(cls||'')}
+// Lyrics the VM helper sends back after an import arrive in pieces; put them together and add the song.
+const vmParts={};
+function vmSongPart(m){
+  const p=vmParts[m.id]||(vmParts[m.id]={n:m.total,got:{}});p.got[m.part]=m.data;
+  if(Object.keys(p.got).length<p.n)return;
+  delete vmParts[m.id];
+  let song;try{song=JSON.parse(Array.from({length:p.n},(_,i)=>p.got[i]).join(''))}catch(_){return}
+  if(!song.title||!song.body)return;
+  const r=saveSong(song.title,song.credits||[],song.body);
+  if(r!=='same'){render();if($('drawer').classList.contains('open'))countText();
+    vmSay('VM: '+(r==='added'?'Added':'Updated')+' “'+song.title+'” in Song Spotter’s library, so it can be recognised.','ok')}
+}
 function vmConnect(){
   if(vmES){vmES.close();vmES=null}
   $('vmRow').hidden=!vmTopic;if(!vmTopic)return;
   try{
-    vmES=new EventSource('https://ntfy.sh/'+encodeURIComponent(vmTopic)+'-status/sse');
+    // since=12h: also picks up songs the VM imported while Song Spotter was closed (older status lines are skipped)
+    const connectedAt=Date.now();
+    vmES=new EventSource('https://ntfy.sh/'+encodeURIComponent(vmTopic)+'-status/sse?since=12h');
     vmES.onmessage=e=>{let m;try{m=JSON.parse(JSON.parse(e.data).message)}catch(_){return}
+      if(m.state==='song'){vmSongPart(m);return}
+      if((m.at||0)<connectedAt-5000)return;
       vmLastAt=Date.now();
       const cls={imported:'ok',added:'ok',pong:'ok',online:'ok',exists:'ok',working:'busy',inspected:'busy'}[m.state]||'bad';
       vmSay('VM: '+m.text.replace(/\s*\(?library:? (found|not found)\)?/i,''),cls);
@@ -784,17 +800,23 @@ $('addClose').onclick=()=>$('addModal').classList.remove('open');
 $('addIn').addEventListener('input',()=>{outEdited=false;addConvert()});
 $('addTitle').addEventListener('input',()=>{$('addTitle').dataset.user='1';addConvert()});
 $('addOut').addEventListener('input',()=>{outEdited=true;addConvert()});
-$('addGo').onclick=()=>{
-  const title=$('addTitle').value.trim(),body=$('addOut').value.trim();
-  if(!title||!body){$('addInfo').textContent='Add a title and some lyrics first.';return}
-  // replace a song with the same title, otherwise append
-  const blocks=libText.split(/\n(?=#\s)/),key=t=>t.toLowerCase().replace(/[^a-z0-9]/g,'');
-  const entry='# '+title+'\n'+addCredits.map(c=>'% '+c).join('\n')+(addCredits.length?'\n':'')+body+'\n';
-  const at=blocks.findIndex(b=>{const m=b.match(/^#\s*(.+)/);return m&&key(m[1])===key(title)});
+const songKey=t=>t.toLowerCase().replace(/[^a-z0-9]/g,'');
+// Put a song in the library: replaces one with the same title, otherwise adds it. Returns 'added' | 'updated' | 'same'.
+function saveSong(title,credits,body){
+  const blocks=libText.split(/\n(?=#\s)/);
+  const entry='# '+title+'\n'+credits.map(c=>'% '+c).join('\n')+(credits.length?'\n':'')+body.trim()+'\n';
+  const at=blocks.findIndex(b=>{const m=b.match(/^#\s*(.+)/);return m&&songKey(m[1])===songKey(title)});
+  if(at>=0&&blocks[at].trim()===entry.trim())return 'same';
   if(at>=0)blocks[at]=entry;else blocks.push(entry);
   libText=blocks.join('\n').replace(/\n{3,}/g,'\n\n');
   try{localStorage.setItem(KEY,libText)}catch(_){}
   layoutCache=new Map();idx=buildIndex(parseLibrary(libText));
+  return at>=0?'updated':'added';
+}
+$('addGo').onclick=()=>{
+  const title=$('addTitle').value.trim(),body=$('addOut').value.trim();
+  if(!title||!body){$('addInfo').textContent='Add a title and some lyrics first.';return}
+  saveSong(title,addCredits,body);const key=songKey;
   current=idx.songs.find(s=>key(s.title)===key(title))||null;locked=true;curLine=null;lastRanked=[];
   $('addModal').classList.remove('open');render();
   hint(`Added “${title}”. Press C to copy it into ProPresenter, or Show lyrics to see the sheet.`);

@@ -285,10 +285,21 @@
     if (!secs.length) throw new Error('no lyrics found in the exported song');
     return { bytes: copyCcli(r.pro, buildPrayerRoom({ title: title || r.name, pages: layoutPages(secs) })), sections: secs.length, pages: layoutPages(secs).length, name: r.name,
       text: secs.map(function (x) { return x.lines.join(' '); }).join(' '),      // lyrics, for checking it's the song that was sung
+      secs: secs, ccli: ccliStrings(r.pro),
       meta: bytesToStr(r.pro).replace(/[^\x20-\x7e]+/g, ' ') };                  // printable strings (title, CCLI author…), for the artist check
   }
   // Carry SongSelect's song info (field 14: title, authors, copyright, CCLI number) over to the finished sheet,
   // so ProPresenter's copyright line and CCLI reporting see the same song SongSelect imported.
+  function ccliStrings(pro) {      // readable strings in the song info (authors, copyright, CCLI number…)
+    try {
+      var info = decode(pro, 0, pro.length).filter(function (n) { return n.fn === 14; })[0], out = [];
+      (info && info.kids ? info.kids : []).forEach(function (k) {
+        if (k.data && k.data.length && k.data.length < 300) { var t = utf8(k.data).trim(); if (t && /^[\x20-\x7e\u00a0-\uffff]+$/.test(t)) out.push(t); }
+        else if (!k.data && k.raw) { var v = 0, m = 1; for (var i = 0; i < k.raw.length; i++) { v += (k.raw[i] & 127) * m; m *= 128; } if (v > 1000) out.push('CCLI ' + v); }
+      });
+      return out;
+    } catch (e) { return []; }
+  }
   function copyCcli(rawPro, built) {
     try {
       var src = decode(rawPro, 0, rawPro.length), info = src.filter(function (n) { return n.fn === 14; })[0];

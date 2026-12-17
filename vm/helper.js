@@ -537,6 +537,22 @@ function loadStencil() {
   try { (0, eval)(readText(DIR + '/pro-stencil.js')); } catch (e) { log('stencil load error ' + e); }
   return typeof ProStencil !== 'undefined';
 }
+// Hand the lyrics back to Song Spotter so it can recognise this song next time. Same text format as Song Spotter's
+// library ("# Title", "% credits", "(label)" + lines). Goes over the private link code's status channel in pieces
+// (ntfy messages are capped at 4 KB); Song Spotter puts them back together and adds the song.
+function sendSongToSpotter(title, res) {
+  try {
+    var body = (res.secs || []).map(function (sec) { return (sec.label ? '(' + sec.label + ')\n' : '') + sec.lines.join('\n'); }).join('\n\n');
+    if (!body) return;
+    var song = JSON.stringify({ title: title, credits: (res.ccli || []).length ? [res.ccli.join(' · ')] : [], body: body });
+    var id = String(Date.now()), size = 2500, total = Math.ceil(song.length / size);
+    for (var i = 0; i < total; i++) {
+      writeText(DIR + '/song.json', JSON.stringify({ state: 'song', id: id, part: i, total: total, data: song.slice(i * size, (i + 1) * size), at: Date.now() }));
+      sh('curl -s -m 10 -d @' + q(DIR + '/song.json') + ' https://ntfy.sh/' + CFG.topic + '-status >/dev/null 2>&1');
+    }
+    log('sent “' + title + '” to Song Spotter (' + total + ' part' + (total > 1 ? 's' : '') + ')');
+  } catch (e) { log('send to Song Spotter failed: ' + e); }
+}
 var T0 = 0;
 function lap(what) { var n = Date.now(); log('⏱ ' + what + ': ' + ((n - T0) / 1000).toFixed(1) + ' s'); T0 = n; }
 function formatAndImport(p, title, req) {
@@ -599,6 +615,7 @@ function formatAndImport(p, title, req) {
     try { btn ? btn.click() : SE.keyCode(36); } catch (e) { SE.keyCode(36); }
     delay(1);
     lap('import into Prayer Room');
+    sendSongToSpotter(title, res);
     return reply('imported', '“' + title + '” is ready under From VM: ' + res.pages + ' slide' + (res.pages > 1 ? 's' : '') + ' in the Prayer Room layout.', { title: title });
   }
   reply('error', 'Formatted “' + title + '” but ProPresenter didn’t show an Import window. The finished file is at ~/SongSpotterHelper/out/' + safe + '.pro; drag it into Prayer Room.');
