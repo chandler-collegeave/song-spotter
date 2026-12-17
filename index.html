@@ -532,12 +532,13 @@ async function vmSend(o){
     clearTimeout(timer);if(!r.ok)vmSay('The VM link service answered '+r.status+'. Try again in a moment.','bad');return r.ok}
   catch(e){clearTimeout(timer);
     vmSay(e.name==='AbortError'?'The VM didn\'t pick up the request in 15 s. Is the VM on with SongSpotterHelper running? (After this update, re-run the install command on the VM once.)'
-      :'Couldn\'t reach the VM link service (check internet).','bad');return false}
+      :'Couldn\'t reach ppng.io, the VM link service ('+(e.message||e.name)+'). If other sites load, something in Chrome (an extension or a filter) may be blocking ppng.io.','bad');return false}
 }
 $('vmIn').value=vmTopic;
 $('vmSave').onclick=()=>{vmTopic=$('vmIn').value.trim().toLowerCase().replace(/\s+/g,'-');$('vmIn').value=vmTopic;try{localStorage.setItem(VM_KEY,vmTopic)}catch(_){}
   $('vmSave').textContent=vmTopic?'Saved ✓':'Cleared';setTimeout(()=>$('vmSave').textContent='Save code',1500);vmConnect()};
-$('vmTest').onclick=async()=>{$('vmTestOut').textContent='Testing…';$('vmTestOut').className='hint';const t0=Date.now();
+const SS_VERSION='2026-12-17b';
+$('vmTest').onclick=async()=>{$('vmTestOut').textContent='Testing… (Song Spotter '+SS_VERSION+')';$('vmTestOut').className='hint';const t0=Date.now();
   if(!await vmSend({cmd:'ping'}))return;
   setTimeout(()=>{if(vmLastAt<t0){$('vmTestOut').textContent='No answer from the VM in 10 s. Is the VM running with SongSpotterHelper open?';$('vmTestOut').className='hint warn'}},10000)};
 $('vmGo').onclick=async()=>{const t=$('vmTitle').value.trim();if(!t){vmSay('Type the song title first.','bad');return}
