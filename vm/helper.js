@@ -115,6 +115,7 @@ function handle(c) {
   if (c.cmd === 'inspect') return inspect();
   if (c.cmd === 'dbinfo') return dbInfo();
   if (c.cmd === 'update') return selfUpdate();
+  if (c.cmd === 'dbpeek') return dbPeek();
   reply('error', 'This VM helper doesn’t know “' + c.cmd + '” yet. Re-run the install command on the VM to update it.');
 }
 
@@ -609,6 +610,21 @@ function dbInfo() {
   });
   sendLong('dbinfo', out.join('\n'));
   reply('inspected', 'Sent the library database layout (structure only).');
+}
+// Where songs live in the database: kinds, sample paths, and the first bytes of stored documents. No lyrics.
+function dbPeek() {
+  var db = workspaceDbs().filter(function (d) { return /workspace-v1/.test(d); })[0];
+  if (!db) return reply('error', 'No ProPresenter workspace database found.');
+  var f = dbCopy(db), out = [];
+  out.push('kinds: ' + sql(f, "select kind, location_type, scope, count(*) from workspace_streams group by 1,2,3").replace(/\n/g, ' | '));
+  out.push('paths: ' + sql(f, "select kind || ' ' || core_path from workspace_streams where core_path not like '%.pro' limit 15").replace(/\n/g, ' | '));
+  out.push('pro paths: ' + sql(f, "select core_path from workspace_streams where core_path like '%.pro' limit 6").replace(/\n/g, ' | '));
+  out.push('libraries: ' + sql(f, "select substr(core_path,1,instr(core_path,'/')) || ' ' || count(*) from workspace_streams group by substr(core_path,1,instr(core_path,'/'))").replace(/\n/g, ' | '));
+  out.push('heads: ' + sql(f, "select kind || ' ' || byte_count || ' ' || hex(substr(snapshot,1,12)) from workspace_streams where snapshot is not null and length(snapshot) > 100 limit 8").replace(/\n/g, ' | '));
+  out.push('search paths: ' + sql(f, "select path || ' / ' || name from presentation_search limit 6").replace(/\n/g, ' | '));
+  out.push('search libs: ' + sql(f, "select substr(path,1,instr(path,'/')) || ' ' || count(*) from presentation_search group by 1").replace(/\n/g, ' | '));
+  sendLong('dbinfo', out.join('\n'));
+  reply('inspected', 'Sent where songs live in the database (no lyrics).');
 }
 var T0 = 0;
 function lap(what) { var n = Date.now(); log('⏱ ' + what + ': ' + ((n - T0) / 1000).toFixed(1) + ' s'); T0 = n; }
