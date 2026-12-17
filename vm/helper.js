@@ -113,6 +113,7 @@ function handle(c) {
   if (c.cmd === 'ping') return reply('pong', 'VM helper is connected', { library: CFG.libDir ? 'found' : 'not found' });
   if (c.cmd === 'import') return importSong(String(c.title || '').trim(), String(c.hint || ''), String(c.heard || ''));
   if (c.cmd === 'inspect') return inspect();
+  if (c.cmd === 'dbinfo') return dbInfo();
 }
 
 // ---------- library check (file names in the Prayer Room library folder) ----------
@@ -552,6 +553,45 @@ function sendSongToSpotter(title, res) {
     }
     log('sent “' + title + '” to Song Spotter (' + total + ' part' + (total > 1 ? 's' : '') + ')');
   } catch (e) { log('send to Song Spotter failed: ' + e); }
+}
+// ---------- ProPresenter library database: READ-ONLY ----------
+// Never opened in place: the database (and its -wal/-shm journal) is copied to a temp folder and the copy is read.
+// Nothing here can change ProPresenter's data.
+function workspaceDbs() {
+  var base = HOME + '/Library/Application Support/RenewedVision/ProPresenter';
+  return sh('find ' + q(base) + ' -name "workspace-v1.sqlite3" -o -name "*.sqlite3" 2>/dev/null | grep -v "/out/" | head -10').split('\n').filter(Boolean);
+}
+function dbCopy(db) {
+  var tmp = DIR + '/dbcopy'; sh('rm -rf ' + q(tmp) + ' && mkdir -p ' + q(tmp));
+  sh('cp ' + q(db) + ' ' + q(tmp + '/db.sqlite3') + ' 2>/dev/null; for x in -wal -shm; do [ -f ' + q(db) + '"$x" ] && cp ' + q(db) + '"$x" ' + q(tmp + '/db.sqlite3') + '"$x"; done; true');
+  return tmp + '/db.sqlite3';
+}
+function sql(dbFile, query) { return sh('sqlite3 -readonly -separator "\t" ' + q(dbFile) + ' ' + q(query) + ' 2>&1'); }
+function sendLong(state, text) {        // status channel messages are capped, so send long reports in pieces
+  var id = String(Date.now()), size = 3000, total = Math.max(1, Math.ceil(text.length / size));
+  for (var i = 0; i < total; i++) {
+    writeText(DIR + '/long.json', JSON.stringify({ state: state, id: id, part: i, total: total, data: text.slice(i * size, (i + 1) * size), at: Date.now() }));
+    sh('curl -s -m 10 -d @' + q(DIR + '/long.json') + ' https://ntfy.sh/' + CFG.topic + '-status >/dev/null 2>&1');
+  }
+}
+// Structure only (tables, columns, row counts, value sizes): no lyrics are sent.
+function dbInfo() {
+  var dbs = workspaceDbs(), out = ['databases: ' + dbs.length];
+  dbs.forEach(function (db) {
+    out.push('== ' + db.replace(HOME, '~') + ' (' + sh('du -h ' + q(db) + ' | cut -f1') + ')');
+    var f = dbCopy(db);
+    sql(f, "select name from sqlite_master where type='table' order by name").split('\n').filter(Boolean).forEach(function (t) {
+      var cols = sql(f, 'pragma table_info("' + t + '")').split('\n').map(function (l) { var c = l.split('\t'); return c[1] + ':' + c[2]; }).join(', ');
+      var n = sql(f, 'select count(*) from "' + t + '"');
+      out.push(t + ' [' + n + ' rows] ' + cols);
+      var sizes = sql(f, 'pragma table_info("' + t + '")').split('\n').map(function (l) { return l.split('\t')[1]; }).filter(Boolean)
+        .map(function (c) { return 'max(length("' + c + '"))'; }).join(',');
+      if (sizes) out.push('   max sizes: ' + sql(f, 'select ' + sizes + ' from "' + t + '"'));
+      var types = sql(f, 'select typeof(rowid) from "' + t + '" limit 0');
+    });
+  });
+  sendLong('dbinfo', out.join('\n'));
+  reply('inspected', 'Sent the library database layout (structure only).');
 }
 var T0 = 0;
 function lap(what) { var n = Date.now(); log('⏱ ' + what + ': ' + ((n - T0) / 1000).toFixed(1) + ' s'); T0 = n; }
